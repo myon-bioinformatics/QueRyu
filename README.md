@@ -18,7 +18,7 @@
 
 ## Role in Aoi
 
-**Fetching, caching, query, numeric/lexical vector indexing and generic graph operations.**
+**Fetching, caching, provenance and query-language execution.**
 
 | Challenges | Approach | Outcomes & value |
 |---|---|---|
@@ -26,45 +26,33 @@
 | It is unclear when and where data came from | 2. Record provenance for every fetch | A clear fetch history |
 | Large amounts of data are hard to manage | 3. Build observation datasets | Easy comparison and analysis |
 
-Topics: datasets, fetch support, query, vector indexes, generic graph operations, automation
+Topics: datasets, fetch support, Cypher, SPARQL, automation
 
-## 汎用グラフ操作・ベクトル検索の正本
+## グラフのクエリ言語（Cypher / SPARQL）
 
-ONTOから移管した一般的なグラフ操作と索引検索は、QueRyuの標準ライブラリ専用Pythonモジュールで管理する。
-ONTOの責務は語彙・オントロジーの制約・RDF/SPARQLに限定し、一般的なグラフ操作を増築しない。
-利用リポジトリはこのモジュールの採用版を固定し、複製・二重実装を避ける。
+**QueRyuは問い合わせの生成・発行・取得を担当する。** グラフそのものの構築、部分抽出、回転、マスク、意地悪テスト、可視化は
+[ONTO `knowledgegraph.py`](https://github.com/myon-bioinformatics/ONTO/blob/main/knowledgegraph.py) を正本とする。
+RDFの語彙・主語述語目的語・型付きリテラルの解釈はONTOの `ontology.py` が担当する。
+汎用の期待リンクの欠落検査は [親の `tools/mottainai.py`](https://github.com/myon-bioinformatics/myon-bioinformatics/blob/main/tools/mottainai.py) に集約した。
 
-| 機能 | API |
-| --- | --- |
-| 循環、トポロジカル順 | knowledgegraph.relation_cycles, topological_order |
-| JSON/RDFグラフをMermaidに変換 | knowledgegraph.graph_mermaid, rdf_graph_mermaid, mermaid_renderer_js |
-| 文字の部分検索（TF-IDF） | knowledgegraph.vector_index, search |
-| 計算済み埋め込み・近傍 | knowledgegraph.pack_vector, unpack_vector, neighbors |
-| 公表数値ベクトルの索引・距離 | knowledgegraph.numeric_index, numeric_search, weighted_rms |
-| 期待する有向関係の未接続検出 | mottainai.link_gaps |
-
-食品成分は kcal/P/F/C などの数値をそのまま索引化する。数値の大きさを消すコサイン類似度でなく重み付きRMSを利用し、
-100g比較・100kcal比較で重み、尺度、微量の推定方針と出典SHAを明示する。食品表の解析はBlueProbe等から入力され、QueRyuは入手・記録・検索を担当する。
-オフラインの検索にNeo4j、モデルAPI、Aoi、ONTOのインストールは不要。必要なノード・関係をRDF/SPARQLにする際にONTOへ渡す。
+`graph_query.py` は、既存のNeo4j/ArcadeDB用パラメータ付きCypherを生成し、明示された接続先で実行できる。
+読み書きする値はRDFのN3字句文字列のままで、正規化・推論は行わない。保存先のスコープをクエリ文字列へ埋め込まず、
+`$scope` と `$rows` をバインドする。SPARQL SELECTの評価も `sparql_select(graph, query)` で委譲できる。
+標準ライブラリのみでCypherを**生成**でき、Neo4jへの接続には既存のオプション依存 `neo4j`、
+SPARQLにはRDFを渡す呼び出し側の `rdflib` が必要。新しい常時依存やDBの自動起動はない。
 
 ```sh
-python -S -m unittest discover -s tests -p 'test_kg_vectors.py'
-python -S -m unittest discover -s tests -p 'test_numeric_vectors.py'
-python -S -m unittest discover -s tests -p 'test_graph_operations.py'
-python -S mottainai.py examples/mottainai/evidence-links.json
+# 生成のみ：ネットワーク無し
+python -S graph_query.py read example
+printf '%s\n' '[{"subject":"<urn:s>","predicate":"<urn:p>","object":"<urn:o>"}]' | python -S graph_query.py write example --rows -
+python -S -m unittest discover -s tests -p 'test_graph_query.py'
 ```
 
 ```python
-import knowledgegraph
-
-data = knowledgegraph.numeric_index(
-    {'food:a': [156, 2.5, 0.3, 37.1], 'food:b': [300, 8, 12, 42]},
-    dimensions=['kcal', 'protein_g', 'fat_g', 'carbohydrate_g'],
-)
-result = knowledgegraph.numeric_search(
-    data, [156, 2.5, 0.3, 37.1], exclude={'food:a'},
-    weights=[1, 1, 1, 1], scales=[100, 10, 10, 25],
-)
+import graph_query
+statement, parameters = graph_query.cypher('scope', rows=None)
+# graph_query.execute('neo4j', 'scope')  # 明示設定したDBに接続
+# graph_query.sparql_select(rdf_graph, 'SELECT ?s WHERE { ?s ?p ?o }')
 ```
 
 ## Overview
