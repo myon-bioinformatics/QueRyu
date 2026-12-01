@@ -18,7 +18,7 @@
 
 ## Role in Aoi
 
-**Fetching and observation datasets.**
+**Fetching, caching, query, numeric/lexical vector indexing and generic graph operations.**
 
 | Challenges | Approach | Outcomes & value |
 |---|---|---|
@@ -26,7 +26,46 @@
 | It is unclear when and where data came from | 2. Record provenance for every fetch | A clear fetch history |
 | Large amounts of data are hard to manage | 3. Build observation datasets | Easy comparison and analysis |
 
-Topics: datasets, fetch support, automation
+Topics: datasets, fetch support, query, vector indexes, generic graph operations, automation
+
+## 汎用グラフ操作・ベクトル検索の正本
+
+ONTOから移管した一般的なグラフ操作と索引検索は、QueRyuの標準ライブラリ専用Pythonモジュールで管理する。
+ONTOの責務は語彙・オントロジーの制約・RDF/SPARQLに限定し、一般的なグラフ操作を増築しない。
+利用リポジトリはこのモジュールの採用版を固定し、複製・二重実装を避ける。
+
+| 機能 | API |
+| --- | --- |
+| 循環、トポロジカル順 | knowledgegraph.relation_cycles, topological_order |
+| JSON/RDFグラフをMermaidに変換 | knowledgegraph.graph_mermaid, rdf_graph_mermaid, mermaid_renderer_js |
+| 文字の部分検索（TF-IDF） | knowledgegraph.vector_index, search |
+| 計算済み埋め込み・近傍 | knowledgegraph.pack_vector, unpack_vector, neighbors |
+| 公表数値ベクトルの索引・距離 | knowledgegraph.numeric_index, numeric_search, weighted_rms |
+| 期待する有向関係の未接続検出 | mottainai.link_gaps |
+
+食品成分は kcal/P/F/C などの数値をそのまま索引化する。数値の大きさを消すコサイン類似度でなく重み付きRMSを利用し、
+100g比較・100kcal比較で重み、尺度、微量の推定方針と出典SHAを明示する。食品表の解析はBlueProbe等から入力され、QueRyuは入手・記録・検索を担当する。
+オフラインの検索にNeo4j、モデルAPI、Aoi、ONTOのインストールは不要。必要なノード・関係をRDF/SPARQLにする際にONTOへ渡す。
+
+```sh
+python -S -m unittest discover -s tests -p 'test_kg_vectors.py'
+python -S -m unittest discover -s tests -p 'test_numeric_vectors.py'
+python -S -m unittest discover -s tests -p 'test_graph_operations.py'
+python -S mottainai.py examples/mottainai/evidence-links.json
+```
+
+```python
+import knowledgegraph
+
+data = knowledgegraph.numeric_index(
+    {'food:a': [156, 2.5, 0.3, 37.1], 'food:b': [300, 8, 12, 42]},
+    dimensions=['kcal', 'protein_g', 'fat_g', 'carbohydrate_g'],
+)
+result = knowledgegraph.numeric_search(
+    data, [156, 2.5, 0.3, 37.1], exclude={'food:a'},
+    weights=[1, 1, 1, 1], scales=[100, 10, 10, 25],
+)
+```
 
 ## Overview
 
