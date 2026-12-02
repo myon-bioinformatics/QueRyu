@@ -283,6 +283,43 @@ def evaluate_c003_probe(kg, docs: list[tuple[str, str]]) -> dict:
     row["build_seconds"] = lex_build
     row["index_utf8_json_bytes"] = json_bytes(lexical)
     modes["onto_lexical"] = row
+    # Explain rank failures for *every* positive question; no E25/O-ID
+    # exceptions and no change to the search profile. These extra full-k
+    # diagnostic queries are excluded from the measured top-5 query timings.
+    full_rankers = {
+        "svd_float": lambda q, k: svd.query(q, "float", k),
+        "svd_binary": lambda q, k: svd.query(q, "binary", k),
+        "onto_lexical": lambda q, k: kg.search(lexical, q, k=k),
+    }
+    positive = [case for case in cases if case["type"] == "paraphrase"]
+    for name, ranker in full_rankers.items():
+        ranks = {}
+        for case in positive:
+            ranked = ranker(case["q"], len(docs))
+            target = case["expect"]
+            ranks[target] = next((i for i, (key, _) in enumerate(ranked, 1)
+                                  if key == target), None)
+        modes[name]["positive_target_full_ranks"] = ranks
+        modes[name]["missed_top5_ids"] = sorted(
+            case["expect"] for case in positive
+            if ranks[case["expect"]] is None or ranks[case["expect"]] > 5)
+    feature_diagnostics = []
+    for case in positive:
+        target = case["expect"]
+        query_grams = set(kg.text_grams(case["q"], sizes=suggest.LEXICAL_SIZES))
+        stored = set(lexical["docs"][target])
+        shared = sorted(query_grams & stored)
+        rank = modes["onto_lexical"]["positive_target_full_ranks"][target]
+        feature_diagnostics.append({
+            "expected": target, "question": case["q"], "full_rank": rank,
+            "document_grams_kept": len(stored),
+            "query_grams": len(query_grams),
+            "shared_gram_count": len(shared),
+            "shared_grams": shared,
+            "reason": ("no_shared_feature" if not shared else
+                       "below_top5" if rank is None or rank > 5 else "top5_hit"),
+        })
+    modes["onto_lexical"]["feature_diagnostics_not_a_tuning_signal"] = feature_diagnostics
     return {
         "kind": "manually_authored_source_derived_probe_not_blinded_holdout",
         "source": "Aoi/c003-outlets pinned by Aoi SHA and source blob",
