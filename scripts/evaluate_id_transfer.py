@@ -23,6 +23,8 @@ AOI_COMMIT = "b57a71cc178dbc145bd0eb81a52c2225ea026b5a"
 ONTO_COMMIT = "9fd767ff5cf8a12ad0092c3ea15de4245b0ab812"
 QUESTIONS_BLOB = "5f734aae4843ec572cf06ba98333ecb8a406b1ba"
 QUESTIONS = ROOT / "tests" / "fixtures" / "id_suggest_questions.jsonl"
+CROSS_DOMAIN_RESULTS = Path("cycles/c003-outlets/outputs")
+CROSS_DOMAIN_BLOB = "d6179d592db84452b5180534c045fe0e574443f0"
 CONFIGS = ((48, (2, 3)), (64, (2, 3)), (96, (2, 3)), (128, (2, 3)),
            (192, (2, 3)), (48, (1, 2, 3)), (96, (1, 2, 3)),
            (128, (1, 2, 3)), (192, (1, 2, 3)),
@@ -41,6 +43,10 @@ def verify_pins(aoi_root: Path, onto_root: Path) -> None:
     got = git("hash-object", str(QUESTIONS), cwd=ROOT)
     if got != QUESTIONS_BLOB:
         raise ValueError(f"question fixture changed: {got}; re-review the evaluation set")
+    cross_domain_file = aoi_root / CROSS_DOMAIN_RESULTS / "propositions.jsonl"
+    got = git("hash-object", str(cross_domain_file), cwd=aoi_root)
+    if got != CROSS_DOMAIN_BLOB:
+        raise ValueError(f"cross-domain Aoi c003 source changed: {got}; re-review the negative source")
 
 
 def load_onto(onto_root: Path):
@@ -148,6 +154,46 @@ def simulate_missing_targets(kg, docs: list[tuple[str, str]], cases: list[dict],
             "cases": rows}
 
 
+def cross_domain_negative_probe(kg, docs: list[tuple[str, str]], cases: list[dict], *,
+                                keep: int, sizes: tuple[int, ...]) -> dict:
+    """Original c001 questions against a different Aoi c003 corpus.
+
+    The documents are independent of c001, not the questions. This is a
+    cross-domain candidate/abstention stress test, not held-out accuracy.
+    """
+    ids = set(dict(docs))
+    if len(ids) != len(docs):
+        raise ValueError("cross-domain corpus contains duplicate IDs")
+    if any(case["expect"] in ids for case in cases if case["expect"] is not None):
+        raise ValueError("cross-domain target collision invalidates negative probe")
+    start = time.perf_counter()
+    index = kg.vector_index(dict(docs), keep=keep, sizes=sizes)
+    build_seconds = round(time.perf_counter() - start, 5)
+    rows, durations = [], []
+    for case in cases:
+        start = time.perf_counter()
+        found = kg.search(index, case["q"], k=5)
+        durations.append((time.perf_counter() - start) * 1000)
+        rows.append({"q": case["q"], "type": case["type"],
+                     "original_expect": case["expect"], "top5": found,
+                     "highest_score": found[0][1] if found else None})
+    scores = [row["highest_score"] for row in rows if row["highest_score"] is not None]
+    return {
+        "kind": "cross_domain_c003_not_independent_question_holdout",
+        "corpus": "Aoi/cycles/c003-outlets/outputs",
+        "corpus_blob": CROSS_DOMAIN_BLOB,
+        "docs": len(docs),
+        "questions": len(cases),
+        "nonempty": sum(bool(row["top5"]) for row in rows),
+        "highest_score_max": max(scores, default=None),
+        "highest_score_median": statistics.median(scores) if scores else None,
+        "index_utf8_json_bytes": json_bytes(index),
+        "build_seconds": build_seconds,
+        "query_median_ms": round(statistics.median(durations), 4),
+        "cases": rows,
+    }
+
+
 def evaluate(aoi_root: Path, onto_root: Path, *, results: Path, repeats: int = 3) -> dict:
     if repeats < 1:
         raise ValueError("repeats must be positive")
@@ -194,6 +240,9 @@ def evaluate(aoi_root: Path, onto_root: Path, *, results: Path, repeats: int = 3
     proposal = experiments[candidate]
     missing_target = simulate_missing_targets(kg, docs, cases,
                                               keep=suggest.LEXICAL_KEEP, sizes=suggest.LEXICAL_SIZES)
+    cross_docs = suggest.load_docs(aoi_root / CROSS_DOMAIN_RESULTS)
+    cross_domain = cross_domain_negative_probe(kg, cross_docs, cases,
+                                               keep=suggest.LEXICAL_KEEP, sizes=suggest.LEXICAL_SIZES)
     previously_found = {k for k, r in default["ranks"].items() if r is not None}
     regression_ids = sorted(k for k in previously_found if proposal["ranks"][k] is None)
     pass_gate = (
@@ -215,6 +264,7 @@ def evaluate(aoi_root: Path, onto_root: Path, *, results: Path, repeats: int = 3
         "legacy_svd": legacy,
         "onto": experiments,
         "missing_target_ablation": missing_target,
+        "cross_domain_negative": cross_domain,
         "gate": {"pass": pass_gate, "regressed_ids": regression_ids,
                  "candidate": candidate,
                  "decision": "evaluate opt-in lexical caller; retain existing SVD until consumer parity"},
