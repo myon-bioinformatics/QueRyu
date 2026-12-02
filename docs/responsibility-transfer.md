@@ -279,3 +279,22 @@ collected in-domain and missing-target user questions, measured
 abstention error by domain and consumer parity after an explicit
 Aoi-side backend selection. The default Aoi path and QueRyu SVD are
 unchanged.
+
+
+### Generic feature-overlap diagnosis for all c003 positives
+
+The frozen c003 probe also records the **full rank** of each of its 18
+expected O IDs for the unchanged SVD float, SVD binary, and ONTO lexical
+modes. ONTO additionally records each question's character 2-grams,
+the features retained for its expected document, their intersection,
+and whether the result is a top-five hit, ranked lower than five, or
+has no shared retained features. All 18 positives are examined; there
+are no E25/O1/O3/O45-specific token rules or retrieval changes.
+
+These full-k diagnostic queries run *after* the timed top-five calls
+and are not included in query latency. The JSON artifact retains
+question-by-question evidence so reviewers can distinguish lexical
+feature truncation, low rank despite feature overlap, and ambiguous
+positive labels. The hand-authored fixture remains a probe rather
+than an independently validated benchmark. Any score cutoff or corpus
+adaptation still needs blinded external labels before adoption.
