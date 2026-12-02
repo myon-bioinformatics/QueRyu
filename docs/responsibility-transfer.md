@@ -298,3 +298,25 @@ feature truncation, low rank despite feature overlap, and ambiguous
 positive labels. The hand-authored fixture remains a probe rather
 than an independently validated benchmark. Any score cutoff or corpus
 adaptation still needs blinded external labels before adoption.
+
+
+### Aoi inbox shadow parity before any consumer migration
+
+The pinned regression now executes six questions through the **actual**
+`Aoi/nagoyaction/inbox/inbox.py::ask_question` consumer twice in one
+fresh interpreter: once with its existing SVD candidate provider,
+then with the candidate-provider call temporarily routed through
+ONTO's unchanged `vector_index` / `search` and QueRyu's caller-owned
+2-gram, `keep=128` profile. The shadow substitution is **test-only**:
+the real source, application defaults, imported modules, and user
+answers are not modified.
+
+The test covers E25 explicit selection, the E25/E26 mixed mention,
+an unregistered question, a naturally missing P178 target, unknown
+P999, and an unsupported E25 restriction. It checks that the parsed
+query, unread spans/presentation, deterministic answer, and reader
+are identical across both candidate providers. Lexical suggestions
+must remain `selected=None` and `判定不能` with a visible
+"candidate, not answer" disclaimer. This checks one Aoi consumer
+boundary but does **not** establish quality parity for independently
+judged new user queries or authorize changing Aoi's normal SVD path.
