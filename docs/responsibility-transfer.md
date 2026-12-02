@@ -195,3 +195,20 @@ For #97 this supports opt-in candidate retrieval on this snapshot. Production
 consumer migration still needs independent holdouts and a caller-specific
 threshold or abstention evaluation, especially for missing targets and
 mixed-ID questions. SVD float and binary remain available.
+
+
+### Synthetic missing-target stress test
+
+The pinned evaluator also repeats the candidate-only `2-gram, keep=128`
+index for **each of the 14 comparable paraphrases**, removing that question's
+existing target before rebuilding. `missing_target_ablation` records the
+resulting top-five IDs and scores, including how often a different ID is still
+suggested. The regression test confirms that these candidates remain
+**unconfirmed**, even when text overlaps an unrelated surviving document.
+
+This is an ablation of the **same** 35-question fixture, not a new holdout:
+it must never be used to fit a lexical similarity cutoff or claim precision
+on independent questions. It complements, rather than replaces, the nine
+naturally absent targets and seven genuinely out-of-scope probes. The
+migration gate remains blocked until independent abstention and consumer
+parity results are available.
