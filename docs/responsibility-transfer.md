@@ -110,8 +110,11 @@ or, with Aoi and ONTO at the commits above:
 
 ```sh
 python -S -m unittest discover -s tests -p 'test_id_transfer.py' -v
+AOI_ID_TRANSFER_RESULTS=.test-deps/aoi-retention/cycles/c001-chunichi/outputs \
+  python -S -m unittest discover -s tests -p 'test_id_transfer.py' -v
 python -S scripts/evaluate_id_transfer.py --require-pins --assert-gate \
   --aoi-root .test-deps/aoi-retention --onto-root .test-deps/onto-retention \
+  --results .test-deps/aoi-retention/cycles/c001-chunichi/outputs \
   --output reports/id-transfer.json
 ```
 
