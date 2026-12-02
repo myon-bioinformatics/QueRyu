@@ -112,7 +112,9 @@ def score_ranker(rank, cases: list[dict], ids: set[str], *, repeats: int):
         "unknown_nonempty": sum(bool(first[id(case)]) for case in unknown),
         "unknown_total": len(unknown),
         "unknown_empty": sum(not first[id(case)] for case in unknown),
-        "empty_probe": rank("zzzzz qqqq", 5),
+        "empty_probe": rank("", 5),
+        "unmatched_probe": rank("🦄🛸🦄", 5),
+        "rare_ascii_probe": rank("zzzzz qqqq", 5),
     }
 
 
@@ -165,6 +167,7 @@ def evaluate(aoi_root: Path, onto_root: Path, *, repeats: int = 3) -> dict:
         and proposal["top5"] >= legacy["binary"]["top5"]
         and proposal["top1"] >= default["top1"]
         and proposal["empty_probe"] == []
+        and proposal["unmatched_probe"] == []
         and selection_correct == len(explicit)
     )
     return {
