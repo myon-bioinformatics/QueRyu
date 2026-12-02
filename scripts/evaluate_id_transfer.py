@@ -125,6 +125,29 @@ def score_ranker(rank, cases: list[dict], ids: set[str], *, repeats: int):
     }
 
 
+def simulate_missing_targets(kg, docs: list[tuple[str, str]], cases: list[dict], *, keep: int, sizes: tuple[int, ...]) -> dict:
+    """Remove each *existing* paraphrase target, then measure misleading neighbours.
+
+    This is a synthetic source-ablation stress test on the original questions,
+    NOT an independent quality holdout or a calibrated no-answer threshold.
+    """
+    known = set(dict(docs))
+    rows = []
+    for case in cases:
+        target = case["expect"]
+        if case["type"] != "paraphrase" or target not in known:
+            continue
+        remaining = {key: text for key, text in docs if key != target}
+        index = kg.vector_index(remaining, keep=keep, sizes=sizes)
+        ranked = kg.search(index, case["q"], k=5)
+        rows.append({"q": case["q"], "removed_target": target,
+                     "top5": ranked, "highest_score": ranked[0][1] if ranked else None})
+    return {"kind": "synthetic_source_ablation_not_independent_holdout",
+            "total": len(rows),
+            "nonempty": sum(bool(row["top5"]) for row in rows),
+            "cases": rows}
+
+
 def evaluate(aoi_root: Path, onto_root: Path, *, results: Path, repeats: int = 3) -> dict:
     if repeats < 1:
         raise ValueError("repeats must be positive")
@@ -169,6 +192,8 @@ def evaluate(aoi_root: Path, onto_root: Path, *, results: Path, repeats: int = 3
     default = experiments["keep=48,sizes=2,3"]
     candidate = f"keep={suggest.LEXICAL_KEEP},sizes={','.join(map(str, suggest.LEXICAL_SIZES))}"
     proposal = experiments[candidate]
+    missing_target = simulate_missing_targets(kg, docs, cases,
+                                              keep=suggest.LEXICAL_KEEP, sizes=suggest.LEXICAL_SIZES)
     previously_found = {k for k, r in default["ranks"].items() if r is not None}
     regression_ids = sorted(k for k in previously_found if proposal["ranks"][k] is None)
     pass_gate = (
@@ -189,6 +214,7 @@ def evaluate(aoi_root: Path, onto_root: Path, *, results: Path, repeats: int = 3
                   "explicit_id_correct": selection_correct, "explicit_id_total": len(explicit)},
         "legacy_svd": legacy,
         "onto": experiments,
+        "missing_target_ablation": missing_target,
         "gate": {"pass": pass_gate, "regressed_ids": regression_ids,
                  "candidate": candidate,
                  "decision": "evaluate opt-in lexical caller; retain existing SVD until consumer parity"},
