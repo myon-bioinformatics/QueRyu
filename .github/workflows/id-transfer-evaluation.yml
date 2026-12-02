@@ -91,6 +91,19 @@ jobs:
               "removed_target_nonempty": ablation["nonempty"],
               "removed_target_total": ablation["total"]
           }, ensure_ascii=False))
+          c003 = result["c003_probe"]
+          print("C003_FROZEN_QUESTIONS_START")
+          for name, metrics in c003["modes"].items():
+              print(json.dumps({
+                  "mode": name, "positives": metrics["positives"], "negatives": metrics["negatives"],
+                  "top1": metrics["top1"], "top5": metrics["top5"],
+                  "negative_nonempty": metrics["negative_nonempty"],
+                  "build_seconds": metrics["build_seconds"],
+                  "query_seconds_total": metrics["query_seconds_total"],
+                  "index_utf8_json_bytes": metrics.get("index_utf8_json_bytes"),
+                  "cutoff_diagnostics": metrics["cutoff_diagnostics_not_calibration"],
+              }, ensure_ascii=False))
+          print("C003_FROZEN_QUESTIONS_END")
           print("REPORT_METRICS_END")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
               out.write("## Pinned ONTO retrieval evaluation\n\n")
@@ -107,6 +120,12 @@ jobs:
               out.write(f'\nCross-domain c003 O-only corpus: {cross["docs"]} docs; {cross["nonempty"]}/{cross["questions"]} raw lexical queries returned candidates.\n')
               out.write(f'\nMissing-target c001 ablation: {ablation["nonempty"]}/{ablation["total"]} queries returned candidates after target removal.\n')
               out.write('\nNeither probe is an independent labeled question holdout; no lexical threshold is learned.\n')
+              out.write("\n#### Frozen c003 source-derived questions (18 positive / 9 out-of-scope)\n")
+              out.write("\n| Mode | Top-1 | Top-5 | Negatives with candidates |\n")
+              out.write("| --- | ---: | ---: | ---: |\n")
+              for name, row in c003["modes"].items():
+                  out.write(f'| {name} | {row["top1"]}/18 | {row["top5"]}/18 | {row["negative_nonempty"]}/9 |\n')
+              out.write("\nThese questions were authored from visible statements, not blind human judgments. No score threshold was adopted.\n")
           PY
       - name: Preserve comparison evidence
         if: always()
