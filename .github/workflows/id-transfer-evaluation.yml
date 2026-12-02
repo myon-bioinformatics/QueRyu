@@ -77,6 +77,20 @@ jobs:
                                          "unmatched_probe", "rare_ascii_probe")
               }}, ensure_ascii=False))
           print("gate", result["gate"])
+          cross = result["cross_domain_negative"]
+          ablation = result["missing_target_ablation"]
+          print("negative_probes", json.dumps({
+              "cross_domain_docs": cross["docs"],
+              "cross_domain_questions": cross["questions"],
+              "cross_domain_nonempty": cross["nonempty"],
+              "cross_domain_highest_score_max": cross["highest_score_max"],
+              "cross_domain_highest_score_median": cross["highest_score_median"],
+              "cross_domain_build_seconds": cross["build_seconds"],
+              "cross_domain_query_median_ms": cross["query_median_ms"],
+              "cross_domain_index_utf8_json_bytes": cross["index_utf8_json_bytes"],
+              "removed_target_nonempty": ablation["nonempty"],
+              "removed_target_total": ablation["total"]
+          }, ensure_ascii=False))
           print("REPORT_METRICS_END")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
               out.write("## Pinned ONTO retrieval evaluation\n\n")
@@ -90,6 +104,9 @@ jobs:
                   out.write(f'| {label} | {row["top1"]} | {row["top5"]} | {row["build_seconds"]} | {row["query_median_ms"]} | {size} |\n')
               out.write("\nSVD bytes: raw arrays + UTF-8 metadata estimate; ONTO bytes: compact UTF-8 JSON. Not identical formats.\n")
               out.write(f'\nGate: {result["gate"]["pass"]}; existing SVD retained.\n')
+              out.write(f'\\nCross-domain c003 O-only corpus: {cross["docs"]} docs; {cross["nonempty"]}/{cross["questions"]} raw lexical queries returned candidates.\\n')
+              out.write(f'\\nMissing-target c001 ablation: {ablation["nonempty"]}/{ablation["total"]} queries returned candidates after target removal.\\n')
+              out.write('\\nNeither probe is an independent labeled question holdout; no lexical threshold is learned.\\n')
           PY
       - name: Preserve comparison evidence
         if: always()
