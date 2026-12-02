@@ -212,3 +212,36 @@ on independent questions. It complements, rather than replaces, the nine
 naturally absent targets and seven genuinely out-of-scope probes. The
 migration gate remains blocked until independent abstention and consumer
 parity results are available.
+
+
+### Aoi c003 cross-domain negative and real inbox boundary
+
+The same pinned Aoi checkout also contains a separate 123-document
+cycles/c003-outlets/outputs corpus (IDs O1 through O123, pinned source blob
+d6179d592db84452b5180534c045fe0e574443f0). The evaluator runs the
+**original 35 c001 questions** against c003 using the opt-in 2-character
+gram and keep=128 ONTO profile. None of the original P/E targets are
+present in c003. The cross_domain_negative report records the returned
+O IDs and scores, the number of nonempty results, median and maximum top
+score, full JSON index size, build time and query time.
+
+**The source documents are independent; the questions are not.** This
+exercise exposes cross-domain false-candidate risk, not independently
+measured question accuracy. A lexical hit on unrelated O propositions
+is not evidence for the baseball question. No threshold is selected from
+these 35 questions. The existing candidate-only interface must leave
+all such responses unconfirmed, including mixed ID mentions.
+
+A pinned regression also invokes the real
+Aoi/nagoyaction/inbox/inbox.py ask_question consumer using the existing
+QueRyu ask and bank modules in a separate interpreter. It exercises an
+explicit E25 request, an E25/E26 mixed mention, an unregistered question,
+and an unknown P999 ID. Suggestions must never become deterministic
+answers or an implicitly selected target. Aoi's normal inbox still
+uses SVD; no production backend is switched.
+
+**Remaining #97 removal gate:** collect independently human-judged
+in-domain and out-of-domain questions for caller-specific abstention
+calibration, verify mixed-ID behavior and run consumer parity tests
+before any default switch. Neither the c003 corpus test nor the
+original 35 questions authorizes SVD removal.
