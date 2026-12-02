@@ -1,0 +1,209 @@
+"""Compare the existing QueRyu ID suggestion with ONTO on pinned Aoi evidence.
+
+No production backend switch, no new dependencies and no learned threshold.
+Run from the QueRyu root with the pinned sibling checkouts; see
+.github/workflows/id-transfer-evaluation.yml.
+"""
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import statistics
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "ask"))
+import suggest  # noqa: E402 -- the existing vendored numpy_min backend
+
+AOI_COMMIT = "b57a71cc178dbc145bd0eb81a52c2225ea026b5a"
+ONTO_COMMIT = "9fd767ff5cf8a12ad0092c3ea15de4245b0ab812"
+QUESTIONS_BLOB = "5f734aae4843ec572cf06ba98333ecb8a406b1ba"
+QUESTIONS = ROOT / "tests" / "fixtures" / "id_suggest_questions.jsonl"
+CYCLE = Path("cycles/c001-chunichi/outputs")
+CONFIGS = ((48, (2, 3)), (64, (2, 3)), (96, (2, 3)), (128, (2, 3)),
+           (192, (2, 3)), (48, (1, 2, 3)), (96, (1, 2, 3)),
+           (128, (1, 2, 3)), (192, (1, 2, 3)))
+
+
+def git(*args: str, cwd: Path) -> str:
+    return subprocess.check_output(["git", *args], cwd=cwd, text=True).strip()
+
+
+def verify_pins(aoi_root: Path, onto_root: Path) -> None:
+    for root, expected in ((aoi_root, AOI_COMMIT), (onto_root, ONTO_COMMIT)):
+        got = git("rev-parse", "HEAD", cwd=root)
+        if got != expected:
+            raise ValueError(f"{root}: expected {expected}, got {got}")
+    got = git("hash-object", str(QUESTIONS), cwd=ROOT)
+    if got != QUESTIONS_BLOB:
+        raise ValueError(f"question fixture changed: {got}; re-review the evaluation set")
+
+
+def load_onto(onto_root: Path):
+    path = onto_root / "knowledgegraph.py"
+    if not path.is_file():
+        raise FileNotFoundError(path)
+    spec = importlib.util.spec_from_file_location("onto_retention_knowledgegraph", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def read_inputs(aoi_root: Path, *, require_snapshot: bool = True):
+    docs = suggest.load_docs(aoi_root / CYCLE)
+    cases = [json.loads(line) for line in QUESTIONS.read_text(encoding="utf-8").splitlines()
+             if line.strip()]
+    if require_snapshot and (len(cases), len(docs)) != (35, 145):
+        raise ValueError(f"expected 35 questions / 145 docs; got {len(cases)} / {len(docs)}")
+    if len(dict(docs)) != len(docs):
+        raise ValueError("duplicate IDs would make lexical/SVD inputs non-comparable")
+    return docs, cases
+
+
+def json_bytes(index: dict) -> int:
+    return len(json.dumps(index, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+
+
+def svd_complete_payload_bytes(index) -> dict:
+    """A raw-array + UTF-8 metadata estimate, not a serialized ONTO-compatible file.
+
+    Include projection, centering, dictionary and IDF; index.sizes() alone omits them.
+    B and bits coexist at runtime, so count both in the resident-array estimate.
+    """
+    attrs = ("idf", "mu", "P", "Zf", "bits", "B", "l")
+    arrays = {name: int(getattr(index, name).nbytes) for name in attrs}
+    metadata = json_bytes({"ids": index.ids, "vocab": index.vocab})
+    return {"arrays": arrays, "metadata_utf8_bytes": metadata,
+            "raw_arrays_plus_metadata_bytes": sum(arrays.values()) + metadata,
+            "scope": "raw arrays + UTF-8 ids/vocab; excludes Python objects and container framing"}
+
+
+def score_ranker(rank, cases: list[dict], ids: set[str], *, repeats: int):
+    eligible = [case for case in cases
+                if case["type"] == "paraphrase" and case["expect"] in ids]
+    ranks = {}
+    samples = []
+    first = {}
+    for iteration in range(repeats):
+        for case in cases:
+            start = time.perf_counter()
+            found = rank(case["q"], 5)
+            samples.append((time.perf_counter() - start) * 1000)
+            if iteration == 0:
+                first[id(case)] = found
+    for case in eligible:
+        wanted = case["expect"]
+        ranked = [key for key, _ in first[id(case)]]
+        ranks[wanted] = ranked.index(wanted) + 1 if wanted in ranked else None
+    unknown = [case for case in cases if case["type"] in ("negative", "negative_unregistered",
+                                                          "part7_unregistered")]
+    return {
+        "eligible": len(eligible),
+        "top1": sum(rank == 1 for rank in ranks.values()),
+        "top5": sum(rank is not None for rank in ranks.values()),
+        "missed": sorted(key for key, pos in ranks.items() if pos is None),
+        "ranks": ranks,
+        "query_median_ms": round(statistics.median(samples), 4),
+        "query_samples": len(samples),
+        "unknown_nonempty": sum(bool(first[id(case)]) for case in unknown),
+        "unknown_total": len(unknown),
+        "unknown_empty": sum(not first[id(case)] for case in unknown),
+        "empty_probe": rank("zzzzz qqqq", 5),
+    }
+
+
+def evaluate(aoi_root: Path, onto_root: Path, *, repeats: int = 3) -> dict:
+    if repeats < 1:
+        raise ValueError("repeats must be positive")
+    kg = load_onto(onto_root)
+    docs, cases = read_inputs(aoi_root)
+    ids = set(dict(docs))
+    eligible = [c for c in cases if c["type"] == "paraphrase" and c["expect"] in ids]
+    missing = [c["expect"] for c in cases if c["type"] == "paraphrase" and c["expect"] not in ids]
+    explicit = [c for c in cases if c["type"] == "explicit"]
+    selection_correct = sum(suggest.written_id(c["q"]) == c["expect"] for c in explicit)
+
+    t0 = time.perf_counter()
+    svd = suggest.Index(docs, dim=32)
+    svd_build = round(time.perf_counter() - t0, 5)
+    legacy = {}
+    for mode in ("float", "binary"):
+        got = score_ranker(lambda q, k, mode=mode: svd.query(q, mode, k),
+                           cases, ids, repeats=repeats)
+        got["build_seconds"] = svd_build
+        got["projected_vector_bytes"] = svd.sizes()[mode + "_bytes"]
+        got["complete_payload_estimate"] = svd_complete_payload_bytes(svd)
+        legacy[mode] = got
+
+    experiments = {}
+    for keep, sizes in CONFIGS:
+        t0 = time.perf_counter()
+        idx = kg.vector_index(dict(docs), keep=keep, sizes=sizes)
+        build = round(time.perf_counter() - t0, 5)
+        result = score_ranker(lambda q, k: kg.search(idx, q, k=k), cases, ids,
+                              repeats=repeats)
+        e25 = next(c for c in eligible if c["expect"] == "E25")
+        all_ids = [key for key, _ in kg.search(idx, e25["q"], k=len(docs))]
+        result.update({
+            "build_seconds": build,
+            "index_utf8_json_bytes": json_bytes(idx),
+            "e25_full_rank": all_ids.index("E25") + 1 if "E25" in all_ids else None,
+        })
+        experiments[f"keep={keep},sizes={','.join(map(str, sizes))}"] = result
+
+    default = experiments["keep=48,sizes=2,3"]
+    proposal = experiments["keep=128,sizes=2,3"]
+    previously_found = {k for k, r in default["ranks"].items() if r is not None}
+    regression_ids = sorted(k for k in previously_found if proposal["ranks"][k] is None)
+    pass_gate = (
+        not regression_ids
+        and proposal["top5"] >= legacy["float"]["top5"]
+        and proposal["top5"] >= legacy["binary"]["top5"]
+        and proposal["top1"] >= default["top1"]
+        and proposal["empty_probe"] == []
+        and selection_correct == len(explicit)
+    )
+    return {
+        "schema": "queryu-id-transfer-evidence/1",
+        "input": {"aoi": AOI_COMMIT, "onto": ONTO_COMMIT,
+                  "questions_blob": QUESTIONS_BLOB, "docs": len(docs),
+                  "questions": len(cases), "comparable_paraphrases": len(eligible),
+                  "missing_expected_ids": missing,
+                  "explicit_id_correct": selection_correct, "explicit_id_total": len(explicit)},
+        "legacy_svd": legacy,
+        "onto": experiments,
+        "gate": {"pass": pass_gate, "regressed_ids": regression_ids,
+                 "candidate": "keep=128,sizes=2,3",
+                 "decision": "evaluate opt-in lexical caller; retain existing SVD until consumer parity"},
+    }
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--aoi-root", type=Path, default=ROOT / ".test-deps/aoi-retention")
+    parser.add_argument("--onto-root", type=Path, default=ROOT / ".test-deps/onto-retention")
+    parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--require-pins", action="store_true")
+    parser.add_argument("--assert-gate", action="store_true")
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args(argv)
+    if args.require_pins:
+        verify_pins(args.aoi_root, args.onto_root)
+    report = evaluate(args.aoi_root, args.onto_root, repeats=args.repeats)
+    body = json.dumps(report, ensure_ascii=False, indent=2)
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(body + "\n", encoding="utf-8")
+    else:
+        print(body)
+    if args.assert_gate and not report["gate"]["pass"]:
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
