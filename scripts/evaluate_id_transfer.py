@@ -25,6 +25,9 @@ QUESTIONS_BLOB = "5f734aae4843ec572cf06ba98333ecb8a406b1ba"
 QUESTIONS = ROOT / "tests" / "fixtures" / "id_suggest_questions.jsonl"
 CROSS_DOMAIN_RESULTS = Path("cycles/c003-outlets/outputs")
 CROSS_DOMAIN_BLOB = "d6179d592db84452b5180534c045fe0e574443f0"
+C003_QUESTIONS = ROOT / "tests/fixtures/id_suggest_c003_probe.jsonl"
+C003_QUESTIONS_BLOB = "f2fc9eb037beccf7ac980684c14cf9a86bbdea93"
+PREDECLARED_CUTOFFS = (0.1, 0.2, 0.3, 0.4, 0.5)
 CONFIGS = ((48, (2, 3)), (64, (2, 3)), (96, (2, 3)), (128, (2, 3)),
            (192, (2, 3)), (48, (1, 2, 3)), (96, (1, 2, 3)),
            (128, (1, 2, 3)), (192, (1, 2, 3)),
@@ -47,6 +50,9 @@ def verify_pins(aoi_root: Path, onto_root: Path) -> None:
     got = git("hash-object", str(cross_domain_file), cwd=aoi_root)
     if got != CROSS_DOMAIN_BLOB:
         raise ValueError(f"cross-domain Aoi c003 source changed: {got}; re-review the negative source")
+    got = git("hash-object", str(C003_QUESTIONS), cwd=ROOT)
+    if got != C003_QUESTIONS_BLOB:
+        raise ValueError(f"c003 question fixture changed: {got}; re-review independent probe")
 
 
 def load_onto(onto_root: Path):
@@ -194,6 +200,99 @@ def cross_domain_negative_probe(kg, docs: list[tuple[str, str]], cases: list[dic
     }
 
 
+def read_c003_probe(docs: list[tuple[str, str]]) -> list[dict]:
+    """A new, pre-declared fixture authored against c003 statements, not a human holdout."""
+    cases = [json.loads(line) for line in C003_QUESTIONS.read_text(encoding="utf-8").splitlines()
+             if line.strip()]
+    if len(cases) != 27 or len({case["q"] for case in cases}) != 27:
+        raise ValueError("c003 probe must retain 27 unique questions")
+    ids = set(dict(docs))
+    positive = [case for case in cases if case["type"] == "paraphrase"]
+    negative = [case for case in cases if case["type"] == "out_of_scope"]
+    if len(positive) != 18 or len(negative) != 9:
+        raise ValueError("c003 probe needs 18 paraphrases and 9 negatives")
+    if any(case["expect"] not in ids for case in positive):
+        raise ValueError("c003 positive expected target missing from pinned source")
+    if any(case["expect"] is not None for case in negative):
+        raise ValueError("c003 negatives must not claim an expected ID")
+    if any(case.get("source") != "c003-outlets" for case in cases):
+        raise ValueError("c003 probe provenance changed")
+    return cases
+
+
+def score_c003_probe(rank, cases: list[dict]) -> dict:
+    """Top-k and abstention diagnostics; never learns or asserts a score cutoff."""
+    rows = []
+    for case in cases:
+        ranked = rank(case["q"], 5)
+        ids = [key for key, _ in ranked]
+        expected = case["expect"]
+        rows.append({
+            "q": case["q"], "type": case["type"], "expected": expected,
+            "top5": ranked, "top1_correct": bool(ids) and ids[0] == expected if expected else False,
+            "top5_correct": expected in ids if expected else False,
+            "top_score": ranked[0][1] if ranked else None
+        })
+    pos = [row for row in rows if row["type"] == "paraphrase"]
+    neg = [row for row in rows if row["type"] == "out_of_scope"]
+    curves = []
+    for cutoff in PREDECLARED_CUTOFFS:
+        passed = lambda row: row["top_score"] is not None and row["top_score"] >= cutoff
+        curves.append({
+            "threshold": cutoff,
+            "positive_with_candidate_at_or_above": sum(passed(r) for r in pos),
+            "positive_correct_top1_at_or_above": sum(r["top1_correct"] and passed(r) for r in pos),
+            "negative_candidate_at_or_above": sum(passed(r) for r in neg),
+        })
+    return {
+        "top1": sum(r["top1_correct"] for r in pos),
+        "top5": sum(r["top5_correct"] for r in pos),
+        "positives": len(pos),
+        "negatives": len(neg),
+        "negative_nonempty": sum(r["top_score"] is not None for r in neg),
+        "cutoff_diagnostics_not_calibration": curves,
+        "cases": rows,
+    }
+
+
+def evaluate_c003_probe(kg, docs: list[tuple[str, str]]) -> dict:
+    """Compare unchanged retrieval engines on new questions for a separate domain.
+
+    No scoring is used to alter the profile. This fixture was manually written
+    from visible c003 text, and is NOT a blinded human-adjudicated holdout.
+    """
+    cases = read_c003_probe(docs)
+    t0 = time.perf_counter()
+    svd = suggest.Index(docs, dim=32)
+    svd_build = round(time.perf_counter() - t0, 5)
+    modes = {}
+    for mode in ("float", "binary"):
+        start = time.perf_counter()
+        row = score_c003_probe(lambda q, k, mode=mode: svd.query(q, mode, k), cases)
+        row["query_seconds_total"] = round(time.perf_counter() - start, 5)
+        row["build_seconds"] = svd_build
+        row["complete_payload_estimate"] = svd_complete_payload_bytes(svd)
+        modes["svd_"+mode] = row
+    t0 = time.perf_counter()
+    lexical = kg.vector_index(dict(docs), keep=suggest.LEXICAL_KEEP,
+                              sizes=suggest.LEXICAL_SIZES)
+    lex_build = round(time.perf_counter() - t0, 5)
+    start = time.perf_counter()
+    row = score_c003_probe(lambda q, k: kg.search(lexical, q, k=k), cases)
+    row["query_seconds_total"] = round(time.perf_counter() - start, 5)
+    row["build_seconds"] = lex_build
+    row["index_utf8_json_bytes"] = json_bytes(lexical)
+    modes["onto_lexical"] = row
+    return {
+        "kind": "manually_authored_source_derived_probe_not_blinded_holdout",
+        "source": "Aoi/c003-outlets pinned by Aoi SHA and source blob",
+        "questions_blob": C003_QUESTIONS_BLOB,
+        "cases": len(cases), "docs": len(docs),
+        "no_score_threshold_is_adopted": True,
+        "modes": modes,
+    }
+
+
 def evaluate(aoi_root: Path, onto_root: Path, *, results: Path, repeats: int = 3) -> dict:
     if repeats < 1:
         raise ValueError("repeats must be positive")
@@ -243,6 +342,7 @@ def evaluate(aoi_root: Path, onto_root: Path, *, results: Path, repeats: int = 3
     cross_docs = suggest.load_docs(aoi_root / CROSS_DOMAIN_RESULTS)
     cross_domain = cross_domain_negative_probe(kg, cross_docs, cases,
                                                keep=suggest.LEXICAL_KEEP, sizes=suggest.LEXICAL_SIZES)
+    c003_probe = evaluate_c003_probe(kg, cross_docs)
     previously_found = {k for k, r in default["ranks"].items() if r is not None}
     regression_ids = sorted(k for k in previously_found if proposal["ranks"][k] is None)
     pass_gate = (
@@ -265,6 +365,7 @@ def evaluate(aoi_root: Path, onto_root: Path, *, results: Path, repeats: int = 3
         "onto": experiments,
         "missing_target_ablation": missing_target,
         "cross_domain_negative": cross_domain,
+        "c003_probe": c003_probe,
         "gate": {"pass": pass_gate, "regressed_ids": regression_ids,
                  "candidate": candidate,
                  "decision": "evaluate opt-in lexical caller; retain existing SVD until consumer parity"},
