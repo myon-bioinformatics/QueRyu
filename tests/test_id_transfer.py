@@ -74,6 +74,7 @@ class FixedSourceRegression(unittest.TestCase):
         self.assertTrue(self.report["gate"]["pass"])
         self.assertEqual(self.report["gate"]["regressed_ids"], [])
         self.assertEqual(proposed["empty_probe"], [])
+        self.assertEqual(proposed["unmatched_probe"], [])
         self.assertEqual(proposed["unknown_total"], 7)
 
     def test_no_global_ngrams_or_keep_default_changed(self):
