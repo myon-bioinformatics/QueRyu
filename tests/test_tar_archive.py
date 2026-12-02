@@ -5,6 +5,8 @@ import json
 import random
 import tarfile
 import tracemalloc
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -204,3 +206,26 @@ def test_archive_output_limits_and_missing_names(tmp_path):
             queryu.archive.get(tar, member, tmp_path / "output", max_bytes=limit)
         assert not (tmp_path / "output").exists()
         assert not list(tmp_path.glob(".output.*.partial"))
+
+
+
+def test_archive_standalone_single_file_is_really_self_contained(tmp_path):
+    """The builder inlines tar_archive, so isolated -I runs need no core checkout."""
+    root = Path(__file__).resolve().parents[1]
+    standalone = tmp_path / "queryu.py"
+    built = subprocess.run([sys.executable, str(root / "scripts/build_single_file.py"), str(standalone)],
+                           capture_output=True, text=True)
+    assert built.returncode == 0, built.stderr
+    source = tmp_path / "source.txt"
+    source.write_bytes(b"one-file archive")
+    output = tmp_path / "standalone.tar"
+    for args in (
+        ["archive", "pack", str(source), "--out", str(output)],
+        ["archive", "list", str(output)],
+        ["archive", "get", str(output), source.name, "--out", str(tmp_path / "copy.txt")],
+    ):
+        result = subprocess.run([sys.executable, "-I", str(standalone), *args], cwd=tmp_path,
+                                capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip()
+    assert (tmp_path / "copy.txt").read_bytes() == source.read_bytes()
