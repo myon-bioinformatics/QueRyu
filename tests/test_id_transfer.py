@@ -306,7 +306,8 @@ print(json.dumps(out, ensure_ascii=False))
         # The real Aoi consumer receives its normal SVD result, then a second
         # call routes only the candidate provider through pinned ONTO. There is
         # no production mode selection or change to the Aoi checkout.
-        _, cases = evidence.read_inputs(RESULTS)
+        docs, cases = evidence.read_inputs(RESULTS)
+        valid_ids = set(dict(docs))
         questions = [
             next(c["q"] for c in cases if c["type"] == "explicit" and c["expect"] == "E25"),
             next(c["q"] for c in cases if c["type"] == "paraphrase_with_id_mention"),
@@ -353,12 +354,8 @@ print(json.dumps(out, ensure_ascii=False))
                 before, after = row["before"], row["after"]
                 for key in ("query", "unread", "result", "reader"):
                     self.assertEqual(before[key], after[key], key)
-                self.assertEqual(after["suggestion_status"] in ("判定不能", None), True)
-                self.assertTrue(all(
-                    item["id"] in self.report["onto"][self.report["gate"]["candidate"]]["ranks"]
-                    or item["id"] in self.report["legacy_svd"]["float"]["ranks"]
-                    or item["id"].startswith(("P", "E"))
-                    for item in after["suggestions"]))
+                self.assertIn(after["suggestion_status"], ("判定不能", None))
+                self.assertTrue(all(item["id"] in valid_ids for item in after["suggestions"]))
                 if after["suggestions"]:
                     self.assertIn("候補。答えではない", row["after_render"])
                     self.assertEqual(after["suggestion_status"], "判定不能")
