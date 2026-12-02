@@ -105,6 +105,34 @@ class FixedSourceRegression(unittest.TestCase):
         self.assertEqual(mention["top5"][2][0], mention["expect"])
         self.assertEqual((candidate["unknown_nonempty"], candidate["unknown_total"]), (6, 7))
 
+    def test_missing_target_ablation_never_confuses_candidates_with_a_known_answer(self):
+        probe = self.report["missing_target_ablation"]
+        self.assertEqual(probe["kind"], "synthetic_source_ablation_not_independent_holdout")
+        self.assertEqual(probe["total"], 14)
+        self.assertEqual(len(probe["cases"]), 14)
+        self.assertEqual(probe["nonempty"], sum(bool(row["top5"]) for row in probe["cases"]))
+        kg = evidence.load_onto(ONTO)
+        docs, _ = evidence.read_inputs(RESULTS)
+        suggest = evidence.suggest
+        with patch.dict(sys.modules, knowledgegraph=kg):
+            for row in probe["cases"]:
+                with self.subTest(removed=row["removed_target"]):
+                    remaining = [(key, text) for key, text in docs
+                                 if key != row["removed_target"]]
+                    self.assertEqual(len(remaining), 144)
+                    ids = set(dict(remaining))
+                    self.assertTrue(all(key in ids and key != row["removed_target"]
+                                        for key, _ in row["top5"]))
+                    index = kg.vector_index(dict(remaining),
+                                            keep=suggest.LEXICAL_KEEP,
+                                            sizes=suggest.LEXICAL_SIZES)
+                    hints = suggest.similar_candidates(row["q"], remaining, mode="lexical",
+                                                       threshold=None, index=index)
+                    self.assertEqual((hints["status"], hints["selected"]),
+                                     ("判定不能", None))
+                    self.assertEqual([(c["id"], c["similarity"]) for c in hints["candidates"]],
+                                     row["top5"])
+
     def test_caller_preserves_explicit_ids_and_unconfirmed_candidates(self):
         kg = evidence.load_onto(ONTO)
         docs, cases = evidence.read_inputs(RESULTS)
