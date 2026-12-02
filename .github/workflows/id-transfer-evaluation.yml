@@ -12,6 +12,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   compare:
     runs-on: ubuntu-24.04
@@ -48,10 +52,12 @@ jobs:
           install() { sudo --preserve-env=NEEDRESTART_SUSPEND apt-get install -y -q liblapack3 libblas3; }
           install || { sudo apt-get update -q && install; }
       - name: Compare pinned Aoi / ONTO with the existing QueRyu SVD
+        env:
+          AOI_ID_TRANSFER_RESULTS: ${{ github.workspace }}/.test-deps/aoi-retention/cycles/c001-chunichi/outputs
         run: |
           set -euo pipefail
           python -S scripts/evaluate_id_transfer.py --require-pins --assert-gate \
-            --output reports/id-transfer.json
+            --results "$AOI_ID_TRANSFER_RESULTS" --output reports/id-transfer.json
           python -S -m unittest discover -s tests -p 'test_id_transfer.py' -v
           python - <<'PY'
           import json, os
