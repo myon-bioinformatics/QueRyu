@@ -104,9 +104,9 @@ jobs:
                   out.write(f'| {label} | {row["top1"]} | {row["top5"]} | {row["build_seconds"]} | {row["query_median_ms"]} | {size} |\n')
               out.write("\nSVD bytes: raw arrays + UTF-8 metadata estimate; ONTO bytes: compact UTF-8 JSON. Not identical formats.\n")
               out.write(f'\nGate: {result["gate"]["pass"]}; existing SVD retained.\n')
-              out.write(f'\\nCross-domain c003 O-only corpus: {cross["docs"]} docs; {cross["nonempty"]}/{cross["questions"]} raw lexical queries returned candidates.\\n')
-              out.write(f'\\nMissing-target c001 ablation: {ablation["nonempty"]}/{ablation["total"]} queries returned candidates after target removal.\\n')
-              out.write('\\nNeither probe is an independent labeled question holdout; no lexical threshold is learned.\\n')
+              out.write(f'\nCross-domain c003 O-only corpus: {cross["docs"]} docs; {cross["nonempty"]}/{cross["questions"]} raw lexical queries returned candidates.\n')
+              out.write(f'\nMissing-target c001 ablation: {ablation["nonempty"]}/{ablation["total"]} queries returned candidates after target removal.\n')
+              out.write('\nNeither probe is an independent labeled question holdout; no lexical threshold is learned.\n')
           PY
       - name: Preserve comparison evidence
         if: always()
