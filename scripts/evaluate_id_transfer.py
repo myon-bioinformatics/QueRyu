@@ -23,7 +23,6 @@ AOI_COMMIT = "b57a71cc178dbc145bd0eb81a52c2225ea026b5a"
 ONTO_COMMIT = "9fd767ff5cf8a12ad0092c3ea15de4245b0ab812"
 QUESTIONS_BLOB = "5f734aae4843ec572cf06ba98333ecb8a406b1ba"
 QUESTIONS = ROOT / "tests" / "fixtures" / "id_suggest_questions.jsonl"
-CYCLE = Path("cycles/c001-chunichi/outputs")
 CONFIGS = ((48, (2, 3)), (64, (2, 3)), (96, (2, 3)), (128, (2, 3)),
            (192, (2, 3)), (48, (1, 2, 3)), (96, (1, 2, 3)),
            (128, (1, 2, 3)), (192, (1, 2, 3)))
@@ -53,8 +52,8 @@ def load_onto(onto_root: Path):
     return module
 
 
-def read_inputs(aoi_root: Path, *, require_snapshot: bool = True):
-    docs = suggest.load_docs(aoi_root / CYCLE)
+def read_inputs(results: Path, *, require_snapshot: bool = True):
+    docs = suggest.load_docs(results)
     cases = [json.loads(line) for line in QUESTIONS.read_text(encoding="utf-8").splitlines()
              if line.strip()]
     if require_snapshot and (len(cases), len(docs)) != (35, 145):
@@ -118,11 +117,11 @@ def score_ranker(rank, cases: list[dict], ids: set[str], *, repeats: int):
     }
 
 
-def evaluate(aoi_root: Path, onto_root: Path, *, repeats: int = 3) -> dict:
+def evaluate(aoi_root: Path, onto_root: Path, *, results: Path, repeats: int = 3) -> dict:
     if repeats < 1:
         raise ValueError("repeats must be positive")
     kg = load_onto(onto_root)
-    docs, cases = read_inputs(aoi_root)
+    docs, cases = read_inputs(results)
     ids = set(dict(docs))
     eligible = [c for c in cases if c["type"] == "paraphrase" and c["expect"] in ids]
     missing = [c["expect"] for c in cases if c["type"] == "paraphrase" and c["expect"] not in ids]
@@ -189,6 +188,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--aoi-root", type=Path, default=ROOT / ".test-deps/aoi-retention")
     parser.add_argument("--onto-root", type=Path, default=ROOT / ".test-deps/onto-retention")
+    parser.add_argument("--results", type=Path, required=True, help="Aoi-supplied cycle output directory")
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--require-pins", action="store_true")
     parser.add_argument("--assert-gate", action="store_true")
@@ -196,7 +196,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     if args.require_pins:
         verify_pins(args.aoi_root, args.onto_root)
-    report = evaluate(args.aoi_root, args.onto_root, repeats=args.repeats)
+    report = evaluate(args.aoi_root, args.onto_root, results=args.results, repeats=args.repeats)
     body = json.dumps(report, ensure_ascii=False, indent=2)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
