@@ -62,3 +62,70 @@ PY
 ```
 
 **Decision:** retain the current ID-suggestion backend. A narrower future transfer can move only storage or math that reproduces ranking and score behavior, or use the lexical engine in a separately calibrated mode without removing the old path.
+
+
+## E25 diagnostic and parameter comparison (follow-up to #99)
+
+The missed **E25** is present in the fixed Aoi c001 snapshot. Its long repeated
+machine-readable conditions (such as `run_balance_t`, `rf_state2`, and
+`pbar_gap`) dominate the highest-weight TF-IDF grams. With ONTO's default
+`keep=48`, **zero** of the 48 stored E25 grams overlap the query. The first
+overlapping gram is ranked **79th** by document weight. This is a generic
+feature-truncation problem, not an absent ID or an E25-specific parser bug.
+
+The same 145 indexed documents and original 35 questions were processed with
+the ONTO `text_grams` / `vector_index` / `search` algorithm. The following
+figures are a JavaScript cross-check of that Python algorithm (the original
+`keep=48` index reproduces the published 163,584-byte JSON size exactly).
+**Python timings and full SVD payload sizes are supplied by the separately
+pinned CI job; do not treat these cross-check timings as Python measurements.**
+
+| ONTO lexical | Top-1 / Top-5 (14 comparable) | E25 | Complete compact UTF-8 index JSON |
+| --- | --- | --- | ---: |
+| keep=48, sizes=(2,3) | 8 / 13 | no positive-score result | 163,584 bytes |
+| keep=64, sizes=(2,3) | 11 / 13 | no positive-score result | 204,865 bytes |
+| keep=96, sizes=(2,3) | 11 / 13 | #6 | 279,379 bytes |
+| **keep=128, sizes=(2,3)** | **11 / 14** | **#2** | **340,752 bytes** |
+| keep=192, sizes=(2,3) | 11 / 14 | #2 | 397,298 bytes |
+| keep=48, sizes=(1,2,3) | 8 / 13 | no positive-score result | 162,265 bytes |
+| keep=96, sizes=(1,2,3) | 11 / 13 | #13 | 279,088 bytes |
+| keep=192, sizes=(1,2,3) | 11 / 14 | #2 | 450,148 bytes |
+
+The 9 paraphrase targets missing from the snapshot must be recorded separately
+from a retrieval miss; explicit ID selection remains 4/4 and does not need the
+lexical index. An entirely unmatched query should produce zero ONTO candidates.
+Most natural out-of-scope questions may still share vocabulary and yield
+**unconfirmed candidates**; they must not be silently treated as an answer.
+No SVD similarity threshold is transferable to lexical scores.
+
+**Candidate:** keep the ONTO defaults unchanged for its other consumers; if
+a QueRyu lexical mode is introduced, start with explicit `keep=128,
+sizes=(2,3)` and measure it on future held-out cases. This is a candidate, not
+an approved migration: 340,752 vs 163,584 bytes is about 2.08x for ONTO,
+and 35 hand-written cases cannot establish out-of-sample quality.
+
+To reproduce independently, run the
+[pinned evaluation workflow](../.github/workflows/id-transfer-evaluation.yml)
+or, with Aoi and ONTO at the commits above:
+
+```sh
+python -S -m unittest discover -s tests -p 'test_id_transfer.py' -v
+python -S scripts/evaluate_id_transfer.py --require-pins --assert-gate \
+  --aoi-root .test-deps/aoi-retention --onto-root .test-deps/onto-retention \
+  --output reports/id-transfer.json
+```
+
+The report includes all 35 cases, 14 eligible paraphrases, Top-1/Top-5,
+nonexistent IDs, negative probes, build/query times, ONTO's complete UTF-8
+index, and a separate **full SVD array-plus-vocabulary estimate** (projection,
+centering, IDF and document arrays, not just projected vectors).
+The formats and memory accounting are deliberately labeled non-equivalent.
+The CI job checks source SHAs, preserves JSON as an artifact, and fails if any
+previously found Top-5 ID is lost, the SVD reference is not matched, or explicit
+ID / empty-probe invariants break.
+
+**#97 gate:** leave `ask/suggest.py` and its float/binary SVD intact. First
+obtain Python CI evidence, exercise actual Aoi/standalone consumers and
+threshold/no-answer behavior on separate holdouts, then decide whether a
+lexical mode can be adopted. No E25 special cases, new libraries, or additional
+retrieval engine are justified.
