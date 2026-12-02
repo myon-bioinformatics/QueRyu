@@ -135,7 +135,7 @@ def evaluate(aoi_root: Path, onto_root: Path, *, repeats: int = 3) -> dict:
         got = score_ranker(lambda q, k, mode=mode: svd.query(q, mode, k),
                            cases, ids, repeats=repeats)
         got["build_seconds"] = svd_build
-        got["projected_vector_bytes"] = svd.sizes()[mode + "_bytes"]
+        got["projected_vector_bytes"] = svd.sizes()["float32_bytes" if mode == "float" else "binary_bytes"]
         got["complete_payload_estimate"] = svd_complete_payload_bytes(svd)
         legacy[mode] = got
 
