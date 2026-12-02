@@ -103,6 +103,17 @@ jobs:
                   "index_utf8_json_bytes": metrics.get("index_utf8_json_bytes"),
                   "cutoff_diagnostics": metrics["cutoff_diagnostics_not_calibration"],
               }, ensure_ascii=False))
+          print("C003_FROZEN_MISSES")
+          for name, mode in c003["modes"].items():
+              print(json.dumps({"mode": name, "missed_top5_ids": mode["missed_top5_ids"],
+                                "full_ranks": mode["positive_target_full_ranks"]}, ensure_ascii=False))
+          print("C003_LEXICAL_FEATURE_DIAGNOSES")
+          for row in c003["modes"]["onto_lexical"]["feature_diagnostics_not_a_tuning_signal"]:
+              if row["reason"] != "top5_hit":
+                  print(json.dumps({"id": row["expected"], "reason": row["reason"],
+                                    "full_rank": row["full_rank"],
+                                    "shared_gram_count": row["shared_gram_count"]},
+                                   ensure_ascii=False))
           print("C003_FROZEN_QUESTIONS_END")
           print("REPORT_METRICS_END")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
