@@ -28,6 +28,8 @@ def _safe_name(name: str, *, directory: bool = False) -> str:
     if not isinstance(name, str) or not name or "\x00" in name or "\\" in name:
         raise CacheIntegrityError(f"unsafe tar member name: {name!r}")
     clean = name[:-1] if directory and name.endswith("/") else name
+    if clean.startswith("./"):
+        clean = clean[2:]  # conventional tar -C DIR . prefix; reject interior dot parts
     if (not clean or clean.startswith("/") or
             any(part in ("", ".", "..") or ":" in part for part in clean.split("/"))):
         raise CacheIntegrityError(f"unsafe tar member name: {name!r}")
@@ -112,6 +114,8 @@ def _scan(path: Path, *, selected: str | None = None,
     try:
         with tarfile.open(path, mode="r|") as archive:
             for member in archive:
+                if member.isdir() and member.name in (".", "./"):
+                    continue  # conventional archive root
                 name = _safe_name(member.name, directory=member.isdir())
                 if name in names:
                     raise CacheIntegrityError(f"duplicate tar member: {name}")
