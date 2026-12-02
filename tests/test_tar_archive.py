@@ -131,6 +131,16 @@ def test_archive_rejects_duplicate_truncated_and_corrupt_headers(tmp_path):
     with pytest.raises(CacheIntegrityError):
         queryu.archive.list(damaged)
 
+    appended = tmp_path / "appended.tar"
+    appended.write_bytes(good.read_bytes() + b"APPENDED")
+    with pytest.raises(CacheIntegrityError, match="nonzero"):
+        queryu.archive.list(appended)
+
+    unterminated = tmp_path / "unterminated.tar"
+    unterminated.write_bytes(good.read_bytes()[:offset + 512])
+    with pytest.raises(CacheIntegrityError, match="end markers"):
+        queryu.archive.list(unterminated)
+
 
 def test_archive_trusted_hash_detects_same_length_tampering(tmp_path):
     original = tmp_path / "original"
