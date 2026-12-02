@@ -245,3 +245,37 @@ in-domain and out-of-domain questions for caller-specific abstention
 calibration, verify mixed-ID behavior and run consumer parity tests
 before any default switch. Neither the c003 corpus test nor the
 original 35 questions authorizes SVD removal.
+
+
+### Frozen c003 domain-specific question probe (not independent human annotation)
+
+A separate question file,
+`tests/fixtures/id_suggest_c003_probe.jsonl`, was recorded **before
+computing its retrieval metrics**. It contains 18 manually reworded
+questions with expected O IDs present in the pinned, 123-document Aoi
+c003 corpus and 9 out-of-scope queries with `expect=null`.
+
+These are **different questions and source texts** from the original
+c001 35-question fixture; however, the 18 positive labels were authored
+by reading the c003 statements. This is not blind or independently
+human-adjudicated evidence of generalization. Its fixed Git blob is
+verified alongside the Aoi and ONTO source pins. No search parameters
+are changed based on these scores.
+
+`c003_probe` in the existing JSON evidence compares the original SVD
+float and binary rankings against the current opt-in ONTO bigram profile.
+For each mode, it records top-1/top-5 correct IDs, all candidate IDs and
+scores, false candidates for the nine out-of-scope questions, build time,
+query time, and complete index payload estimates (with format caveats).
+It additionally prints *diagnostic only* counts for predeclared cutoffs
+0.1, 0.2, 0.3, 0.4 and 0.5. These cutoffs are not fitted, adopted as
+production thresholds, or a basis to substitute ONTO for SVD. The
+candidate-only API is exercised on all 27 questions with
+`threshold=None` and must preserve `selected=None` and
+`status=判定不能` regardless of score.
+
+**Still required for #97:** independently human-judged, blindly
+collected in-domain and missing-target user questions, measured
+abstention error by domain and consumer parity after an explicit
+Aoi-side backend selection. The default Aoi path and QueRyu SVD are
+unchanged.
