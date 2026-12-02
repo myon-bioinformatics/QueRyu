@@ -50,13 +50,26 @@ jobs:
       - name: Compare pinned Aoi / ONTO with the existing QueRyu SVD
         run: |
           set -euo pipefail
-          python -S -m unittest discover -s tests -p 'test_id_transfer.py' -v
           python -S scripts/evaluate_id_transfer.py --require-pins --assert-gate \
             --output reports/id-transfer.json
+          python -S -m unittest discover -s tests -p 'test_id_transfer.py' -v
           python - <<'PY'
           import json, os
           from pathlib import Path
           result = json.loads(Path("reports/id-transfer.json").read_text())
+          print("REPORT_METRICS_START")
+          for name, row in (("SVD float", result["legacy_svd"]["float"]),
+                            ("SVD binary", result["legacy_svd"]["binary"]),
+                            ("ONTO keep=48", result["onto"]["keep=48,sizes=2,3"]),
+                            ("ONTO keep=128", result["onto"]["keep=128,sizes=2,3"])):
+              print(json.dumps({"mode": name, **{
+                  k: row.get(k) for k in ("top1", "top5", "build_seconds", "query_median_ms",
+                                         "index_utf8_json_bytes", "complete_payload_estimate",
+                                         "unknown_nonempty", "unknown_total", "empty_probe",
+                                         "unmatched_probe", "rare_ascii_probe")
+              }}, ensure_ascii=False))
+          print("gate", result["gate"])
+          print("REPORT_METRICS_END")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
               out.write("## Pinned ONTO retrieval evaluation\n\n")
               out.write("| Mode | Top-1/14 | Top-5/14 | Build (s) | Query median (ms) | Total bytes |\n")
