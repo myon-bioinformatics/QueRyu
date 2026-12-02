@@ -259,6 +259,27 @@ the extraction side (BlueProbe, etc.), other checkouts, or other people.
     It is CaChereCyCle's `spell`, vendored (`vendor/cacherecycle.py`, `vendor.lock.json`); the bundle's SHA-256 is
     the tar's either way, and a spell that does not read back fails without writing anything. A kanji is 3 UTF-8 bytes:
     fewer characters, not fewer bytes.
+- 📦 **Generic tar**: queryu.archive.pack(source, out), queryu.archive.list(tar),
+  queryu.archive.get(tar, member, out, max_bytes=, sha256=, archive_sha256=).
+  These are separate from cache-specific queryu-bundle/1. No additional archive
+  format or dependency is introduced; ordinary tar files remain interoperable.
+  - pack streams ordinary file bodies to disk; no whole-archive BytesIO.
+    A directory's contents use relative paths; empty directories are omitted.
+    Symlinks, special files and paths outside the source are rejected.
+  - list reads and hashes every regular member; get scans the whole archive but
+    stages and publishes only the requested file. Unsafe paths, links, duplicate
+    names, invalid/truncated members and existing destinations are rejected.
+    Output is not published before complete validation.
+  - Tar headers have checksums, but tar bodies do not have cryptographic
+    checksums. Supply a previously trusted --sha256 or --archive-sha256 to get
+    when protection against same-size content tampering is required.
+  - get defaults to a 1 GiB member extraction limit; increase --max-bytes
+    explicitly for larger sequences. The archive scan still reads all members
+    in bounded chunks.
+  - Python examples:
+    queryu.archive.pack(Path("data"), Path("data.tar"));
+    queryu.archive.list(Path("data.tar"));
+    queryu.archive.get(Path("data.tar"), "genome.fasta", Path("genome.fasta")).
 - `iter_snapshots(cache, rows)` / `aiter_snapshots(cache, rows, concurrency=4)`:
   supplies `html-snapshot/1` as a sync generator or an async iterator. The async version
   does verification and decompression in threads and keeps the input order.
@@ -278,6 +299,9 @@ python queryu.py share --cache other/cache import share.tar
 python queryu.py share --cache data/cache export --key 'npb_calendar:2024_*' --out share.spell --spell 4096   # 📜
 python queryu.py share --cache other/cache import share.spell --spell 4096
 python queryu.py share --cache data/cache verify --group npb_calendar
+python queryu.py archive pack data/ --out data.tar
+python queryu.py archive list data.tar
+python queryu.py archive get data.tar genome.fasta --out genome.fasta --max-bytes 1073741824
 ```
 
 - `verify_cache(cache, entries=None)` / `verify`: for lines with a body (the full history by default), checks the gzip body against
