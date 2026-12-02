@@ -605,8 +605,9 @@ if __name__ == "__main__":
     unittest.main()
 
 
-def test_bundle_as_a_spell_round_trips_with_the_same_identity(tmp_path, capsys):
-    """📜 export --spell writes the same tar as text (CaChereCyCle's spell, vendored); import --spell reads it back."""
+def test_bundle_as_a_spell_round_trips_with_the_same_identity(tmp_path, capsys, monkeypatch):
+    """📜 tar and spell represent one bundle only if the exported header is identical."""
+    monkeypatch.setattr(queryu, "_bundle_created_at", lambda: "2026-12-02T00:00:00+00:00")
     cache, _ = filled(tmp_path)
     picked = cs.query(cache, key="cal:*")
     tar = cs.export_bundle(cache, picked, tmp_path / "share.tar")
