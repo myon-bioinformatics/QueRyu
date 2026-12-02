@@ -251,6 +251,41 @@ print(json.dumps(out, ensure_ascii=False))
                         [(item["id"], item["similarity"]) for item in hint["candidates"]],
                         row["top5"])
 
+    def test_c003_full_rank_and_feature_overlap_explain_all_new_questions(self):
+        probe = self.report["c003_probe"]
+        modes = probe["modes"]
+        baseline = modes["onto_lexical"]
+        positive = [row for row in baseline["cases"] if row["expected"] is not None]
+        self.assertEqual(len(positive), 18)
+        for name, mode in modes.items():
+            with self.subTest(name=name):
+                ranks = mode["positive_target_full_ranks"]
+                self.assertEqual(set(ranks), {row["expected"] for row in positive})
+                self.assertEqual(mode["top5"], sum(
+                    rank is not None and rank <= 5 for rank in ranks.values()))
+                self.assertEqual(mode["missed_top5_ids"],
+                                 sorted(key for key, rank in ranks.items()
+                                        if rank is None or rank > 5))
+        details = baseline["feature_diagnostics_not_a_tuning_signal"]
+        self.assertEqual(len(details), len(positive))
+        self.assertEqual({item["expected"] for item in details},
+                         set(baseline["positive_target_full_ranks"]))
+        for item in details:
+            with self.subTest(expected=item["expected"]):
+                self.assertEqual(item["shared_gram_count"], len(item["shared_grams"]))
+                self.assertLessEqual(item["shared_gram_count"], item["document_grams_kept"])
+                self.assertLessEqual(item["shared_gram_count"], item["query_grams"])
+                self.assertEqual(item["full_rank"],
+                                 baseline["positive_target_full_ranks"][item["expected"]])
+                if item["reason"] == "no_shared_feature":
+                    self.assertEqual((item["shared_gram_count"], item["full_rank"]), (0, None))
+                elif item["reason"] == "below_top5":
+                    self.assertGreater(item["shared_gram_count"], 0)
+                    self.assertTrue(item["full_rank"] is not None and item["full_rank"] > 5)
+                else:
+                    self.assertEqual(item["reason"], "top5_hit")
+                    self.assertTrue(item["full_rank"] is not None and item["full_rank"] <= 5)
+
     def test_frozen_probe_curve_is_diagnostic_not_a_score_gate(self):
         rows = [
             {"q": "positive", "type": "paraphrase", "expect": "O1"},
