@@ -5,6 +5,7 @@ The separate pinned-evidence workflow supplies ONTO and Aoi; normal QueRyu
 CI still exercises the pure report helpers when those checkouts are absent.
 """
 import json
+import os
 import unittest
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from scripts import evaluate_id_transfer as evidence
 ROOT = Path(__file__).resolve().parents[1]
 AOI = ROOT / ".test-deps" / "aoi-retention"
 ONTO = ROOT / ".test-deps" / "onto-retention"
+RESULTS = Path(os.environ.get("AOI_ID_TRANSFER_RESULTS", "/__id_transfer_not_configured__"))
 
 
 class ReportContract(unittest.TestCase):
@@ -39,17 +41,17 @@ class ReportContract(unittest.TestCase):
 
     def test_repetitions_must_be_positive(self):
         with self.assertRaises(ValueError):
-            evidence.evaluate(AOI, ONTO, repeats=0)
+            evidence.evaluate(AOI, ONTO, results=RESULTS, repeats=0)
 
 
 @unittest.skipUnless((ONTO / "knowledgegraph.py").is_file() and
-                     (AOI / evidence.CYCLE / "sets.jsonl").is_file(),
+                     (RESULTS / "sets.jsonl").is_file(),
                      "pinned Aoi and ONTO are tested by id-transfer-evaluation workflow")
 class FixedSourceRegression(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         evidence.verify_pins(AOI, ONTO)
-        cls.report = evidence.evaluate(AOI, ONTO, repeats=1)
+        cls.report = evidence.evaluate(AOI, ONTO, results=RESULTS, repeats=1)
 
     def test_full_original_fixture_is_not_reduced_to_e25(self):
         inp = self.report["input"]
