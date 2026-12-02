@@ -133,6 +133,82 @@ class FixedSourceRegression(unittest.TestCase):
                     self.assertEqual([(c["id"], c["similarity"]) for c in hints["candidates"]],
                                      row["top5"])
 
+    def test_cross_domain_c003_has_no_ground_truth_targets_and_no_selection(self):
+        probe = self.report["cross_domain_negative"]
+        self.assertEqual(probe["kind"], "cross_domain_c003_not_independent_question_holdout")
+        self.assertEqual(probe["corpus_blob"], evidence.CROSS_DOMAIN_BLOB)
+        self.assertEqual((probe["docs"], probe["questions"]), (123, 35))
+        self.assertEqual(len(probe["cases"]), 35)
+        self.assertEqual(probe["nonempty"],
+                         sum(bool(row["top5"]) for row in probe["cases"]))
+        docs = evidence.suggest.load_docs(AOI / evidence.CROSS_DOMAIN_RESULTS)
+        ids = set(dict(docs))
+        self.assertTrue(all(key.startswith("O") for key in ids))
+        self.assertEqual(len(ids), 123)
+        kg = evidence.load_onto(ONTO)
+        suggest = evidence.suggest
+        index = kg.vector_index(dict(docs), keep=suggest.LEXICAL_KEEP,
+                                sizes=suggest.LEXICAL_SIZES)
+        with patch.dict(sys.modules, knowledgegraph=kg):
+            for row in probe["cases"]:
+                with self.subTest(query=row["q"]):
+                    self.assertTrue(all(key in ids for key, _ in row["top5"]))
+                    self.assertNotIn(row["original_expect"], ids)
+                    hints = suggest.similar_candidates(
+                        row["q"], docs, mode="lexical", threshold=None, index=index)
+                    self.assertEqual((hints["status"], hints["selected"]),
+                                     ("判定不能", None))
+                    # ID mentions are removed by the existing hint path, so
+                    # raw ranker results need not match that path.
+                    if suggest.written_id(row["q"]) is None:
+                        self.assertEqual(
+                            [(item["id"], item["similarity"]) for item in hints["candidates"]],
+                            row["top5"])
+
+    def test_pinned_aoi_inbox_call_keeps_suggestions_out_of_answers(self):
+        # Import the real NagoyAction consumer in a clean interpreter.
+        # Its from-ask/from-bank imports bind to current QueRyu modules.
+        docs, cases = evidence.read_inputs(RESULTS)
+        selected = [
+            next(c["q"] for c in cases if c["type"] == "explicit" and c["expect"] == "E25"),
+            next(c["q"] for c in cases if c["type"] == "paraphrase_with_id_mention"),
+            next(c["q"] for c in cases if c["type"] == "negative_unregistered"),
+            "P999 の判例は？",
+        ]
+        script = """
+import json, sys
+from pathlib import Path
+aoi, queryu, results = map(Path, sys.argv[1:4])
+sys.path[:0] = [str(aoi / "nagoyaction/inbox"), str(queryu / "ask"), str(aoi)]
+from inbox import ask_question
+out = []
+for question in sys.argv[4:]:
+    response, rendered = ask_question(question, results, suggest_threshold=None)
+    out.append({"query": response["query"], "answer": response["result"]["answer"],
+                "unread": response["unread"], "status": response["suggestion_status"],
+                "suggestions": response["suggestions"], "rendered": rendered})
+print(json.dumps(out, ensure_ascii=False))
+"""
+        rows = json.loads(subprocess.check_output(
+            [sys.executable, "-S", "-c", script,
+             str(AOI), str(ROOT), str(RESULTS), *selected],
+            text=True, timeout=40))
+        self.assertEqual(len(rows), len(selected))
+        self.assertEqual(rows[0]["query"]["target"], "E25")
+        self.assertEqual(rows[1]["query"]["target"], "E25")
+        self.assertEqual(rows[1]["answer"], "判定不能")
+        self.assertEqual(rows[2]["answer"], "判定不能")
+        self.assertEqual(rows[3]["query"]["target"], "P999")
+        self.assertEqual(rows[3]["answer"], "判定不能")
+        valid_ids = set(dict(docs))
+        for row in rows:
+            with self.subTest(question=row["query"]):
+                self.assertNotIn("selected", row)
+                self.assertTrue(all(item["id"] in valid_ids for item in row["suggestions"]))
+                if row["suggestions"]:
+                    self.assertIn("候補。答えではない", row["rendered"])
+                    self.assertEqual(row["status"], "判定不能")
+
     def test_caller_preserves_explicit_ids_and_unconfirmed_candidates(self):
         kg = evidence.load_onto(ONTO)
         docs, cases = evidence.read_inputs(RESULTS)
