@@ -21,7 +21,6 @@ import tarfile
 import tempfile
 import time
 import tracemalloc
-import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -91,7 +90,7 @@ def make_cache(root, size_mib, blob_mib):
     return cache, entries
 
 
-def check_round_trip(source, rows, archive, destination, *, spell=None):
+def check_round_trip(source, rows, archive, destination, *, spell=None, expected_sha256):
     restored = Cache(destination)
     outcome = cs.import_bundle(restored, archive, spell=spell)
     assert outcome["added"] == len(rows), outcome
@@ -102,9 +101,9 @@ def check_round_trip(source, rows, archive, destination, *, spell=None):
     for row in rows:
         actual = next(r for r in cs.query(restored) if r["key"] == row["key"])
         assert restored.body_bytes(actual) == source.body_bytes(row)
-    assert outcome["bundle_sha256"] == (
-        measure_digest(archive) if spell is None else outcome["bundle_sha256"]
-    )
+    assert outcome["bundle_sha256"] == expected_sha256
+    if spell is None:
+        assert measure_digest(archive) == expected_sha256
     return True
 
 
@@ -140,7 +139,8 @@ def main(argv=None):
                     "same-timestamp tar identity changed"
                 )
                 for name, path in (("old", baseline), ("new", current)):
-                    check_round_trip(source, entries, path, root / f"restore-{name}-{size}")
+                    check_round_trip(source, entries, path, root / f"restore-{name}-{size}",
+                                     expected_sha256=comparison["streaming_tar"]["tar_sha256"])
                 comparison["round_trip"] = True
                 if args.spell is not None:
                     encoded = root / f"spell-{size}.txt"
@@ -148,7 +148,8 @@ def main(argv=None):
                         cs.export_bundle, source, entries, encoded, spell=args.spell
                     )
                     assert comparison["spell"]["tar_sha256"] == comparison["streaming_tar"]["tar_sha256"]
-                    check_round_trip(source, entries, encoded, root / f"restore-spell-{size}", spell=args.spell)
+                    check_round_trip(source, entries, encoded, root / f"restore-spell-{size}",
+                                     spell=args.spell, expected_sha256=comparison["streaming_tar"]["tar_sha256"])
                 results.append(comparison)
     finally:
         queryu._bundle_created_at = previous_clock
