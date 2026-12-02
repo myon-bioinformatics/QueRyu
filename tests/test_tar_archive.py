@@ -229,3 +229,21 @@ def test_archive_standalone_single_file_is_really_self_contained(tmp_path):
         assert result.returncode == 0, result.stderr
         assert result.stdout.strip()
     assert (tmp_path / "copy.txt").read_bytes() == source.read_bytes()
+
+
+
+def test_archive_accepts_standard_tar_dot_prefix(tmp_path):
+    """GNU tar -C DIR . commonly emits a root '.' and paths prefixed './'."""
+    tar = tmp_path / "dot.tar"
+    with tarfile.open(tar, "w") as archive:
+        directory = tarfile.TarInfo(".")
+        directory.type = tarfile.DIRTYPE
+        archive.addfile(directory)
+        member = tarfile.TarInfo("./genome.fasta")
+        member.size = 4
+        archive.addfile(member, io.BytesIO(b"ACGT"))
+    assert queryu.archive.list(tar) == [{"name": "genome.fasta", "bytes": 4,
+                                          "sha256": hashlib.sha256(b"ACGT").hexdigest()}]
+    out = tmp_path / "genome.fasta"
+    assert queryu.archive.get(tar, "genome.fasta", out)["bytes"] == 4
+    assert out.read_bytes() == b"ACGT"
