@@ -132,3 +132,66 @@ obtain Python CI evidence, exercise actual Aoi/standalone consumers and
 threshold/no-answer behavior on separate holdouts, then decide whether a
 lexical mode can be adopted. No E25 special cases, new libraries, or additional
 retrieval engine are justified.
+
+## Opt-in candidate on the fixed c001 corpus
+
+QueRyu can now request ONTO's existing `vector_index` and `search` via
+`ask/suggest.py --mode lexical`. The caller uses character bigrams and
+`keep=128`. The index can be supplied to `suggest(..., mode="lexical", index=index)`
+for repeated queries. The normal entry point still uses SVD float. To inspect
+the candidates with the pinned ONTO checkout, use the following command from QueRyu.
+The deliberately high threshold keeps lexical suggestions unconfirmed for this inspection.
+
+```sh
+PYTHONPATH=.test-deps/onto-retention python -S ask/suggest.py \
+  '真ん中のます目か線の近くで、その年の高さに点の差で届かず点の差より負けた式の判例' \
+  --mode lexical --threshold 1.1 --results .test-deps/aoi-retention/cycles/c001-chunichi/outputs
+```
+
+Measured with CPython 3.15.2 and the vendored LAPACK-backed SVD on the pinned
+145 documents and 35 original questions. Each of three processes ran the
+pinned `scripts/evaluate_id_transfer.py` command with `--repeats 5`. Build is the median of three
+builds. Search is the median of the three per-process medians, each covering
+175 calls to the ranker with a ready index (including explicit and negative
+questions). CLI startup, parsing the corpus and serializing indexes are outside
+these timings. Ranking counts use the 14 plain paraphrases with a target.
+
+| Mode | Top-1 / Top-5 | E25 rank | Build (s) | Search (ms) | Complete payload (bytes) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| SVD float, rank 32 | 7 / 14 | 5 | 1.39186 | 8.4864 | 523,579 (shared) |
+| SVD binary, rank 32 | 4 / 14 | 3 | same build | 10.3380 | same index |
+| 2,3-grams, keep 48 | 8 / 13 | no hit | 0.02524 | 0.3641 | 163,584 |
+| 2,3-grams, keep 96 | 11 / 13 | 6 | 0.03366 | 0.7348 | 279,379 |
+| 2,3-grams, keep 128 | 11 / 14 | 2 | 0.03076 | 0.8834 | 340,752 |
+| 1,2,3-grams, keep 128 | 11 / 14 | 4 | 0.03728 | 0.9912 | 345,315 |
+| 2-grams, keep 48 | 11 / 13 | 12 | 0.01778 | 0.3918 | 128,395 |
+| 2-grams, keep 64 | 11 / 14 | 3 | 0.01707 | 0.5044 | 159,450 |
+| **2-grams, keep 128** | **11 / 14** | **2** | **0.01810** | **0.6714** | **208,016** |
+
+ONTO sizes measure the complete compact UTF-8 JSON. The shared SVD estimate
+includes all seven resident array payloads (478,488 bytes) and UTF-8 ID and
+vocabulary metadata (45,091 bytes). Neither measure includes Python object
+overhead. The JSON evidence records the top five IDs and scores for each
+original question in each mode.
+
+With the original grams, keeping 78 features gives E25 zero overlapping grams.
+Keeping 79 admits the first one, `点の差`. Bigrams at keep 128 retain 27 shared
+features. E24 still ranks first for the E25 paraphrase. Of the other 13 plain
+paraphrases, P4, P9 and P46 move from second to first relative to ONTO defaults,
+and the other ten keep their positions. Comparing with SVD float, P106 and
+P112 move from first to second.
+
+The nine missing paraphrase targets each return five other candidates, giving
+14 top-five hits across all 23 plain paraphrases. Six of the seven out-of-scope
+questions also return candidates. Empty input and the unmatched emoji probe
+return none. The four explicit-ID requests select the written ID, including
+P117 and P121 with `known=False`. The separate mixed-mention case names E25
+but expects E26. With bigrams it ranks E26 ninth at keep 64 and third at keep
+128 when the full question is searched. The existing `similar_candidates`
+path strips the mentioned ID and ranks E26 seventh at keep 128 (outside its
+default five). The explicit-selection path returns the written E25.
+
+For #97 this supports opt-in candidate retrieval on this snapshot. Production
+consumer migration still needs independent holdouts and a caller-specific
+threshold or abstention evaluation, especially for missing targets and
+mixed-ID questions. SVD float and binary remain available.

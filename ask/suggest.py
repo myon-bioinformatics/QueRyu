@@ -3,7 +3,8 @@
 答えは出さない。ask.answer も ask.parse も呼ばない。類似度が閾値未満なら status は「判定不能」で、
 候補を答えとして確定しない。閾値は呼び出し側が渡す。試作で範囲外の問いに合わせた値は、ここには置かない。
 
-文書は文字 1〜3-gram の TF-IDF を SVD で落としたもの。mode="binary" は符号と次元スケールで圧縮した索引。
+既定では文書の文字 1〜3-gram の TF-IDF を SVD で落とす。mode="binary" は符号と次元スケールで圧縮した索引。
+mode="lexical" は ONTO の checkout を PYTHONPATH に置いたときに使える候補比較用の設定。
 """
 
 from __future__ import annotations
@@ -38,6 +39,11 @@ PROVISIONAL_FIT_NOTE = (
 
 STOP = re.compile(r"[、。・（）()「」『』:：,，\s?？!！]+")
 _ID = re.compile(r"(?<![A-Za-z])([PE])\s?(\d{1,4})(?!\d)")
+
+
+# A caller-side profile measured on the fixed Aoi corpus. ONTO owns tokenization and scoring.
+LEXICAL_KEEP = 128
+LEXICAL_SIZES = (2,)
 
 
 def norm(text: str) -> str:
@@ -177,7 +183,7 @@ def written_id(text: str) -> str | None:
 
 
 def suggest(text: str, docs: list[tuple[str, str]], *, threshold: float, mode: str = "float",
-            dim: int = 128, k: int = 5, index: Index | None = None) -> dict:
+            dim: int = 128, k: int = 5, index: Index | dict | None = None) -> dict:
     """候補を返す。selected に入るのは、問いに書いてある ID だけ。類似度では選ばない。
 
     status:
@@ -196,8 +202,26 @@ def suggest(text: str, docs: list[tuple[str, str]], *, threshold: float, mode: s
             note += f" 注意: {named} は読み込んだ命題・式に見つからない（番号の書き間違いか、別の結果の ID かもしれない）。"
         return {"status": "explicit", "selected": named, "known": known,
                 "candidates": [{"id": named, "similarity": None}], "note": note}
-    idx = index if index is not None else Index(docs, dim)
-    top = idx.query(text, mode, k)
+    if mode == "lexical":
+        if k < 1:
+            raise ValueError("k は 1 以上")
+        try:
+            from knowledgegraph import search, vector_index
+        except ImportError as exc:
+            raise ValueError("lexical mode requires the ONTO checkout on PYTHONPATH") from exc
+        if index is None:
+            texts = dict(docs)
+            if len(texts) != len(docs):
+                raise ValueError("lexical mode requires unique document IDs")
+            index = vector_index(texts, keep=LEXICAL_KEEP, sizes=LEXICAL_SIZES)
+        elif not isinstance(index, dict):
+            raise ValueError("lexical mode requires an ONTO vector index")
+        top = search(index, text, k=k)
+    else:
+        if isinstance(index, dict):
+            raise ValueError("float and binary modes require an SVD index")
+        idx = index if index is not None else Index(docs, dim)
+        top = idx.query(text, mode, k)
     candidates = [{"id": i, "similarity": s} for i, s in top]
     if not top or top[0][1] < threshold:
         return {"status": "判定不能", "selected": None, "candidates": candidates,
@@ -215,7 +239,7 @@ def math_isfinite(v: float) -> bool:
 
 
 def similar_candidates(text: str, docs: list[tuple[str, str]], *, threshold: float | None, mode: str = "float",
-                       dim: int = 128, k: int = 5, index: Index | None = None) -> dict:
+                       dim: int = 128, k: int = 5, index: Index | dict | None = None) -> dict:
     """類似する ID を最大 k 件返す。selected は常に null。答えにはしない。
 
     問いに ID が書いてあっても索引を使う（番号の書き間違いを、書いてある ID の繰り返しにしない）。
@@ -251,7 +275,7 @@ def main(argv=None) -> int:
     ap.add_argument("question")
     ap.add_argument("--results", type=Path, required=True, help="判定済みの結果フォルダ")
     ap.add_argument("--threshold", type=float, required=True, help="1位の類似度がこれ未満なら判定不能。試験集合に合わせた既定値はない")
-    ap.add_argument("--mode", choices=("float", "binary"), default="float")
+    ap.add_argument("--mode", choices=("float", "binary", "lexical"), default="float")
     ap.add_argument("--dim", type=int, default=128)
     ap.add_argument("--top", type=int, default=5)
     args = ap.parse_args(argv)

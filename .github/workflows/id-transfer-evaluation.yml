@@ -5,6 +5,8 @@ on:
   pull_request:
     paths:
       - "scripts/evaluate_id_transfer.py"
+      - "ask/suggest.py"
+      - "tests/fixtures/id_suggest_questions.jsonl"
       - "tests/test_id_transfer.py"
       - "docs/responsibility-transfer.md"
       - ".github/workflows/id-transfer-evaluation.yml"
@@ -67,7 +69,7 @@ jobs:
           for name, row in (("SVD float", result["legacy_svd"]["float"]),
                             ("SVD binary", result["legacy_svd"]["binary"]),
                             ("ONTO keep=48", result["onto"]["keep=48,sizes=2,3"]),
-                            ("ONTO keep=128", result["onto"]["keep=128,sizes=2,3"])):
+                            (result["gate"]["candidate"], result["onto"][result["gate"]["candidate"]])):
               print(json.dumps({"mode": name, **{
                   k: row.get(k) for k in ("top1", "top5", "build_seconds", "query_median_ms",
                                          "index_utf8_json_bytes", "complete_payload_estimate",
@@ -83,7 +85,7 @@ jobs:
               for label, row in (("SVD float", result["legacy_svd"]["float"]),
                                  ("SVD binary", result["legacy_svd"]["binary"]),
                                  ("ONTO keep=48", result["onto"]["keep=48,sizes=2,3"]),
-                                 ("ONTO keep=128", result["onto"]["keep=128,sizes=2,3"])):
+                                 (result["gate"]["candidate"], result["onto"][result["gate"]["candidate"]])):
                   size = row.get("index_utf8_json_bytes", row.get("complete_payload_estimate", {}).get("raw_arrays_plus_metadata_bytes"))
                   out.write(f'| {label} | {row["top1"]} | {row["top5"]} | {row["build_seconds"]} | {row["query_median_ms"]} | {size} |\n')
               out.write("\nSVD bytes: raw arrays + UTF-8 metadata estimate; ONTO bytes: compact UTF-8 JSON. Not identical formats.\n")

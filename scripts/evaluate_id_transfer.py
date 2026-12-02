@@ -25,7 +25,8 @@ QUESTIONS_BLOB = "5f734aae4843ec572cf06ba98333ecb8a406b1ba"
 QUESTIONS = ROOT / "tests" / "fixtures" / "id_suggest_questions.jsonl"
 CONFIGS = ((48, (2, 3)), (64, (2, 3)), (96, (2, 3)), (128, (2, 3)),
            (192, (2, 3)), (48, (1, 2, 3)), (96, (1, 2, 3)),
-           (128, (1, 2, 3)), (192, (1, 2, 3)))
+           (128, (1, 2, 3)), (192, (1, 2, 3)),
+           (48, (2,)), (64, (2,)), (128, (2,)))
 
 
 def git(*args: str, cwd: Path) -> str:
@@ -100,7 +101,14 @@ def score_ranker(rank, cases: list[dict], ids: set[str], *, repeats: int):
         ranks[wanted] = ranked.index(wanted) + 1 if wanted in ranked else None
     unknown = [case for case in cases if case["type"] in ("negative", "negative_unregistered",
                                                           "part7_unregistered")]
+    case_results = [
+        {"q": case["q"], "type": case["type"], "expect": case["expect"],
+         "target_present": case["expect"] in ids if case["expect"] is not None else None,
+         "top5": first[id(case)]}
+        for case in cases
+    ]
     return {
+        "cases": case_results,
         "eligible": len(eligible),
         "top1": sum(rank == 1 for rank in ranks.values()),
         "top5": sum(rank is not None for rank in ranks.values()),
@@ -149,15 +157,18 @@ def evaluate(aoi_root: Path, onto_root: Path, *, results: Path, repeats: int = 3
                               repeats=repeats)
         e25 = next(c for c in eligible if c["expect"] == "E25")
         all_ids = [key for key, _ in kg.search(idx, e25["q"], k=len(docs))]
+        query_grams = kg.text_grams(e25["q"], sizes=sizes)
         result.update({
             "build_seconds": build,
             "index_utf8_json_bytes": json_bytes(idx),
+            "e25_shared_grams": sorted(idx["docs"]["E25"].keys() & query_grams.keys()),
             "e25_full_rank": all_ids.index("E25") + 1 if "E25" in all_ids else None,
         })
         experiments[f"keep={keep},sizes={','.join(map(str, sizes))}"] = result
 
     default = experiments["keep=48,sizes=2,3"]
-    proposal = experiments["keep=128,sizes=2,3"]
+    candidate = f"keep={suggest.LEXICAL_KEEP},sizes={','.join(map(str, suggest.LEXICAL_SIZES))}"
+    proposal = experiments[candidate]
     previously_found = {k for k, r in default["ranks"].items() if r is not None}
     regression_ids = sorted(k for k in previously_found if proposal["ranks"][k] is None)
     pass_gate = (
@@ -179,7 +190,7 @@ def evaluate(aoi_root: Path, onto_root: Path, *, results: Path, repeats: int = 3
         "legacy_svd": legacy,
         "onto": experiments,
         "gate": {"pass": pass_gate, "regressed_ids": regression_ids,
-                 "candidate": "keep=128,sizes=2,3",
+                 "candidate": candidate,
                  "decision": "evaluate opt-in lexical caller; retain existing SVD until consumer parity"},
     }
 

@@ -6,8 +6,11 @@ CI still exercises the pure report helpers when those checkouts are absent.
 """
 import json
 import os
+import subprocess
+import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from scripts import evaluate_id_transfer as evidence
 
@@ -78,6 +81,72 @@ class FixedSourceRegression(unittest.TestCase):
         self.assertEqual(proposed["empty_probe"], [])
         self.assertEqual(proposed["unmatched_probe"], [])
         self.assertEqual(proposed["unknown_total"], 7)
+
+    def test_truncation_removes_every_e25_query_feature(self):
+        kg = evidence.load_onto(ONTO)
+        docs, cases = evidence.read_inputs(RESULTS)
+        query = next(c["q"] for c in cases if c["type"] == "paraphrase" and c["expect"] == "E25")
+        grams = kg.text_grams(query)
+        for keep, shared in ((78, set()), (79, {"点の差"})):
+            document = kg.vector_index(dict(docs), keep=keep)["docs"]["E25"]
+            self.assertEqual(document.keys() & grams.keys(), shared)
+        self.assertEqual(self.report["onto"]["keep=48,sizes=2,3"]["e25_shared_grams"], [])
+
+    def test_bigram_candidate_preserves_individual_ranks_and_size_budget(self):
+        rows = self.report["onto"]
+        candidate = rows[self.report["gate"]["candidate"]]
+        self.assertEqual((candidate["top1"], candidate["top5"], candidate["e25_full_rank"]), (11, 14, 2))
+        self.assertEqual(candidate["index_utf8_json_bytes"], 208016)
+        self.assertLess(candidate["index_utf8_json_bytes"], rows["keep=128,sizes=2,3"]["index_utf8_json_bytes"])
+        for key, pos in rows["keep=48,sizes=2,3"]["ranks"].items():
+            if pos is not None:
+                self.assertLessEqual(candidate["ranks"][key], pos, key)
+        mention, = (c for c in candidate["cases"] if c["type"] == "paraphrase_with_id_mention")
+        self.assertEqual(mention["top5"][2][0], mention["expect"])
+        self.assertEqual((candidate["unknown_nonempty"], candidate["unknown_total"]), (6, 7))
+
+    def test_caller_preserves_explicit_ids_and_unconfirmed_candidates(self):
+        kg = evidence.load_onto(ONTO)
+        docs, cases = evidence.read_inputs(RESULTS)
+        suggest = evidence.suggest
+        index = kg.vector_index(dict(docs), keep=suggest.LEXICAL_KEEP, sizes=suggest.LEXICAL_SIZES)
+        with patch.dict(sys.modules, knowledgegraph=kg):
+            for case in cases:
+                with self.subTest(query=case["q"]):
+                    got = suggest.suggest(case["q"], docs, mode="lexical", threshold=1.1, index=index)
+                    if case["type"] in ("explicit", "paraphrase_with_id_mention"):
+                        named = "E25" if case["type"] == "paraphrase_with_id_mention" else case["expect"]
+                        self.assertEqual((got["selected"], got["known"]), (named, named in index["docs"]))
+                    else:
+                        self.assertEqual((got["selected"], got["status"]), (None, "判定不能"))
+                        expected = kg.search(index, case["q"])
+                        self.assertEqual([(c["id"], c["similarity"]) for c in got["candidates"]], expected)
+                    if case["expect"] not in index["docs"] or case["type"] == "paraphrase_with_id_mention":
+                        hints = suggest.similar_candidates(case["q"], docs, mode="lexical", threshold=None, index=index)
+                        self.assertEqual((hints["selected"], hints["status"]), (None, "判定不能"))
+                        if case["type"] == "paraphrase_with_id_mention":
+                            self.assertEqual(hints["written_id"], "E25")
+                            stripped = suggest._ID.sub(" ", case["q"]).strip()
+                            self.assertEqual([c["id"] for c in hints["candidates"]],
+                                             [key for key, _ in kg.search(index, stripped)])
+            for query in ("", "🦄🛸🦄"):
+                got = suggest.suggest(query, docs, mode="lexical", threshold=0, index=index)
+                self.assertEqual((got["status"], got["candidates"]), ("判定不能", []))
+            query = next(c["q"] for c in cases if c["type"] == "paraphrase" and c["expect"] == "E25")
+            score = kg.search(index, query)[0][1]
+            got = suggest.suggest(query, docs, mode="lexical", threshold=score, index=index)
+            self.assertEqual((got["status"], got["selected"]), ("要確認", None))
+
+    def test_lexical_cli_builds_the_candidate_index(self):
+        row = self.report["onto"][self.report["gate"]["candidate"]]
+        case = next(c for c in row["cases"] if c["type"] == "paraphrase" and c["expect"] == "E25")
+        output = subprocess.check_output(
+            [sys.executable, "-S", str(ROOT / "ask/suggest.py"), case["q"], "--mode", "lexical",
+             "--results", str(RESULTS), "--threshold", "1.1"],
+            env={**os.environ, "PYTHONPATH": str(ONTO)}, text=True)
+        candidates = json.loads(output)["candidates"]
+        self.assertEqual([[c["id"], c["similarity"]] for c in candidates],
+                         [list(item) for item in case["top5"]])
 
     def test_no_global_ngrams_or_keep_default_changed(self):
         kg = evidence.load_onto(ONTO)
