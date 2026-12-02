@@ -137,7 +137,7 @@ def test_archive_rejects_duplicate_truncated_and_corrupt_headers(tmp_path):
         queryu.archive.list(appended)
 
     unterminated = tmp_path / "unterminated.tar"
-    unterminated.write_bytes(good.read_bytes()[:offset + 512])
+    unterminated.write_bytes(good.read_bytes()[:offset + ((5000 + 511) // 512) * 512])
     with pytest.raises(CacheIntegrityError, match="end markers"):
         queryu.archive.list(unterminated)
 
