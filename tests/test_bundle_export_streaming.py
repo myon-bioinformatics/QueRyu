@@ -1,0 +1,137 @@
+"""Regressions for disk-backed ordinary tar exports (QueRyu #108).
+
+These tests exercise the real cache API and import verifier. No network,
+third-party codec or non-standard runner is needed.
+"""
+import hashlib
+import io
+import json
+import random
+import tarfile
+import tracemalloc
+from pathlib import Path
+
+import pytest
+
+import queryu
+from cache_core import Cache, CacheIntegrityError
+from queryu import share as cs
+
+
+def test_large_tar_streams_to_disk_and_round_trips(tmp_path, monkeypatch):
+    """Many incompressible gzip blobs must not accumulate in a tar-sized BytesIO."""
+    cache = Cache(tmp_path / "source")
+    rng = random.Random(108)
+    rows = []
+    for i in range(8):
+        blob = rng.randbytes(1 << 20)  # 8 MiB across separately verified cache blobs
+        rows.append(cache.put_bytes(
+            f"binary:{i}", f"https://example.invalid/{i}", "binary", 200,
+            blob, {}, media_type="application/octet-stream",
+        ))
+
+    actual_open = tarfile.open
+    calls = []
+
+    def observed_open(*args, **kwargs):
+        calls.append((args, kwargs))
+        return actual_open(*args, **kwargs)
+
+    out_path = tmp_path / "large.tar"
+    with monkeypatch.context() as patched:
+        patched.setattr(queryu.tarfile, "open", observed_open)
+        tracemalloc.start()
+        try:
+            result = cs.export_bundle(cache, rows, out_path)
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+
+    assert calls and any(
+        args and args[0] == out_path.with_name(out_path.name + ".partial")
+        and kwargs.get("mode") == "x" and "fileobj" not in kwargs
+        for args, kwargs in calls
+    )
+    assert peak < 7 * (1 << 20), f"plain tar retained too much Python heap: {peak} bytes"
+    assert result["sha256"] == hashlib.file_digest(out_path.open("rb"), "sha256").hexdigest()
+    assert result["blobs"] == len(rows)
+
+    with tarfile.open(out_path, "r:") as archive:
+        members = archive.getmembers()
+        assert [m.name for m in members[:2]] == ["bundle.json", "manifest.jsonl"]
+        assert all(m.isfile() and m.mtime == 0 and m.mode == 0o644 for m in members)
+    restored = Cache(tmp_path / "restored")
+    imported = cs.import_bundle(restored, out_path)
+    assert imported["added"] == len(rows)
+    assert imported["bundle_sha256"] == result["sha256"]
+    for original, copied in zip(rows, cs.query(restored)):
+        assert copied["sha256"] == original["sha256"]
+        assert copied["bytes"] == original["bytes"]
+        assert restored.body_bytes(copied) == cache.body_bytes(original)
+
+
+def test_separate_export_timestamps_change_tar_sha_not_the_payload(tmp_path, monkeypatch):
+    cache = Cache(tmp_path / "cache")
+    row = cache.put_bytes("x", "https://example.invalid/x", "g", 200, b"\x00A\xfe", {})
+    timestamps = iter(["2026-12-02T00:00:00+00:00", "2026-12-02T00:00:01+00:00"])
+    monkeypatch.setattr(queryu, "_bundle_created_at", lambda: next(timestamps))
+    first = cs.export_bundle(cache, [row], tmp_path / "first.tar")
+    second = cs.export_bundle(cache, [row], tmp_path / "second.tar")
+    assert first["sha256"] != second["sha256"]
+
+    def read(path):
+        with tarfile.open(path, "r:") as archive:
+            return {m.name: archive.extractfile(m).read() for m in archive.getmembers()}
+
+    a, b = read(tmp_path / "first.tar"), read(tmp_path / "second.tar")
+    assert a.keys() == b.keys()
+    assert all(a[k] == b[k] for k in a if k != "bundle.json")
+    header_a, header_b = json.loads(a["bundle.json"]), json.loads(b["bundle.json"])
+    assert header_a.pop("created_at") != header_b.pop("created_at")
+    assert header_a == header_b
+    assert cs.import_bundle(Cache(tmp_path / "restored-first"), tmp_path / "first.tar")["added"] == 1
+    assert cs.import_bundle(Cache(tmp_path / "restored-second"), tmp_path / "second.tar")["added"] == 1
+
+
+def test_failed_export_cleans_partial_and_does_not_publish(tmp_path, monkeypatch):
+    cache = Cache(tmp_path / "cache")
+    row = cache.put("x", "https://example.invalid/x", "g", 200, b"verified", {})
+    real_addfile = tarfile.TarFile.addfile
+
+    def fail_on_body(self, info, *args, **kwargs):
+        if info.name.startswith("blobs/"):
+            raise OSError("injected writer failure")
+        return real_addfile(self, info, *args, **kwargs)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(tarfile.TarFile, "addfile", fail_on_body)
+        with pytest.raises(OSError, match="injected writer failure"):
+            cs.export_bundle(cache, [row], tmp_path / "failed.tar")
+    assert not (tmp_path / "failed.tar").exists()
+    assert not (tmp_path / "failed.tar.partial").exists()
+
+
+def test_concurrent_export_does_not_overwrite_existing_destination(tmp_path, monkeypatch):
+    cache = Cache(tmp_path / "cache")
+    row = cache.put("x", "https://example.invalid/x", "g", 200, b"verified", {})
+    destination = tmp_path / "raced.tar"
+
+    def competing_link(source, target):
+        Path(target).write_bytes(b"another exporter won")
+        raise FileExistsError(target)
+
+    monkeypatch.setattr(queryu.os, "link", competing_link)
+    with pytest.raises(FileExistsError):
+        cs.export_bundle(cache, [row], destination)
+    assert destination.read_bytes() == b"another exporter won"
+    assert not (tmp_path / "raced.tar.partial").exists()
+
+
+def test_corrupt_cached_blob_is_rejected_before_archive_publish(tmp_path):
+    cache = Cache(tmp_path / "cache")
+    row = cache.put("x", "https://example.invalid/x", "g", 200, b"verified", {})
+    (cache.root / row["file"]).write_bytes(b"not gzip")
+    with pytest.raises(CacheIntegrityError):
+        cs.export_bundle(cache, [row], tmp_path / "invalid.tar")
+    assert not (tmp_path / "invalid.tar").exists()
+    assert not (tmp_path / "invalid.tar.partial").exists()
