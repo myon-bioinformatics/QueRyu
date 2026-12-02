@@ -4,7 +4,6 @@ These tests exercise the real cache API and import verifier. No network,
 third-party codec or non-standard runner is needed.
 """
 import hashlib
-import io
 import json
 import random
 import tarfile
@@ -53,7 +52,8 @@ def test_large_tar_streams_to_disk_and_round_trips(tmp_path, monkeypatch):
         for args, kwargs in calls
     )
     assert peak < 7 * (1 << 20), f"plain tar retained too much Python heap: {peak} bytes"
-    assert result["sha256"] == hashlib.file_digest(out_path.open("rb"), "sha256").hexdigest()
+    with out_path.open("rb") as stream:
+        assert result["sha256"] == hashlib.file_digest(stream, "sha256").hexdigest()
     assert result["blobs"] == len(rows)
 
     with tarfile.open(out_path, "r:") as archive:
