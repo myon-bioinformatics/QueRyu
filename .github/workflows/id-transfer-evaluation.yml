@@ -1,0 +1,80 @@
+name: Pinned ONTO ID-retention comparison
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "scripts/evaluate_id_transfer.py"
+      - "tests/test_id_transfer.py"
+      - "docs/responsibility-transfer.md"
+      - ".github/workflows/id-transfer-evaluation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: myon-bioinformatics/Aoi
+          ref: b57a71cc178dbc145bd0eb81a52c2225ea026b5a
+          path: .test-deps/aoi-retention
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: myon-bioinformatics/ONTO
+          ref: 9fd767ff5cf8a12ad0092c3ea15de4245b0ab812
+          path: .test-deps/onto-retention
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "latest"
+          python-version: "3.15"
+          activate-environment: true
+          enable-cache: true
+          save-cache: false
+      # Same system LAPACK libraries as the existing QueRyu SVD lane; no pip dependencies.
+      - name: Ensure LAPACK is present
+        env:
+          NEEDRESTART_SUSPEND: "1"
+        run: |
+          set -euo pipefail
+          install() { sudo --preserve-env=NEEDRESTART_SUSPEND apt-get install -y -q liblapack3 libblas3; }
+          install || { sudo apt-get update -q && install; }
+      - name: Compare pinned Aoi / ONTO with the existing QueRyu SVD
+        run: |
+          set -euo pipefail
+          python -S -m unittest discover -s tests -p 'test_id_transfer.py' -v
+          python -S scripts/evaluate_id_transfer.py --require-pins --assert-gate \
+            --output reports/id-transfer.json
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          result = json.loads(Path("reports/id-transfer.json").read_text())
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+              out.write("## Pinned ONTO retrieval evaluation\n\n")
+              out.write("| Mode | Top-1/14 | Top-5/14 | Build (s) | Query median (ms) | Total bytes |\n")
+              out.write("| --- | ---: | ---: | ---: | ---: | ---: |\n")
+              for label, row in (("SVD float", result["legacy_svd"]["float"]),
+                                 ("SVD binary", result["legacy_svd"]["binary"]),
+                                 ("ONTO keep=48", result["onto"]["keep=48,sizes=2,3"]),
+                                 ("ONTO keep=128", result["onto"]["keep=128,sizes=2,3"])):
+                  size = row.get("index_utf8_json_bytes", row.get("complete_payload_estimate", {}).get("raw_arrays_plus_metadata_bytes"))
+                  out.write(f'| {label} | {row["top1"]} | {row["top5"]} | {row["build_seconds"]} | {row["query_median_ms"]} | {size} |\n')
+              out.write("\nSVD bytes: raw arrays + UTF-8 metadata estimate; ONTO bytes: compact UTF-8 JSON. Not identical formats.\n")
+              out.write(f'\nGate: {result["gate"]["pass"]}; existing SVD retained.\n')
+          PY
+      - name: Preserve comparison evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: id-transfer-evidence
+          path: reports/id-transfer.json
+          if-no-files-found: warn
+          retention-days: 14
