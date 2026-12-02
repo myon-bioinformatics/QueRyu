@@ -7,6 +7,7 @@
 同じファイルの道具（標準ライブラリのみ。Python からは queryu.<tool>.…(…)）:
   📥 python queryu.py --source NAME --years Y [--cache DIR] …     取得と観測データセット
   🗃️ python queryu.py share --cache DIR query|export|verify|import  キャッシュの検索・共有・照合（--spell でじゅもんにも）
+  📦 python queryu.py archive pack|list|get                    汎用tarの作成・一覧・部分取得
   😀 python queryu.py emoji --lookup TEXT [--names FILE] …          絵文字の名前（npm の Unicode データ）
   🧹 python queryu.py post -i EXTRACTED.json [--sort …] [--filter …]  抽出結果の並べ替え・絞り込み
 キャッシュの最小 API（Cache・CacheIntegrityError）は core/cache_core.py（Aoi の配布物と BlueProbe も使う）。
@@ -53,6 +54,7 @@ _CORE = str(Path(__file__).resolve().parent / "core")  # このプロジェク�
 if _CORE not in sys.path:
     sys.path.append(_CORE)
 from cache_core import Cache as _Cache, CacheIntegrityError
+from tar_archive import pack as archive_pack, list_entries as archive_list, get as archive_get, main as _archive_main
 
 
 class Cache(_Cache):
@@ -1349,15 +1351,16 @@ share = SimpleNamespace(query=_share_query, export_bundle=export_bundle, import_
 emoji = SimpleNamespace(identity=emoji_identity, npm_tarball=npm_tarball, emoji_records=emoji_records, name_for=name_for, load_names=load_names, accumulate=accumulate, main=_emoji_main)
 post = SimpleNamespace(process=_post_process, pattern_for_html=pattern_for_html, sort_text=sort_text, filter_text=filter_text, sort_table=sort_table, filter_table=filter_table, parse_filter=parse_filter, main=_post_main)
 blob = SimpleNamespace(fetch=PoliteFetcher.get_bytes, main=_blob_main)
+archive = SimpleNamespace(pack=archive_pack, list=archive_list, get=archive_get, main=_archive_main)
 
 
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     tool = globals().get(argv[0]) if argv else None
-    if isinstance(tool, SimpleNamespace):  # share / emoji / post / blob
+    if isinstance(tool, SimpleNamespace):  # share / archive / emoji / post / blob
         return tool.main(argv[1:])
     ap = argparse.ArgumentParser(description="📥 取得元からページを集め、観測データセットを作る",
-                                 epilog="🧰 tools: 🗃️ share · 📦 blob · 😀 emoji · 🧹 post（python queryu.py <tool> --help）")
+                                 epilog="🧰 tools: 🗃️ share · 📦 archive · 📦 blob · 😀 emoji · 🧹 post（python queryu.py <tool> --help）")
     ap.add_argument("--source", required=True, help="取得元の名前。html_source は BlueProbe 組み込み、ほかは <name>.py のモジュール")
     ap.add_argument("--years", required=True, help="例: 2012-2025")
     ap.add_argument("--cache", type=Path, default=None,
