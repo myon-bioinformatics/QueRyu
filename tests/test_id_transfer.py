@@ -209,6 +209,64 @@ print(json.dumps(out, ensure_ascii=False))
                     self.assertIn("候補。答えではない", row["rendered"])
                     self.assertEqual(row["status"], "判定不能")
 
+    def test_frozen_c003_probe_has_fixed_labels_without_tuning_retrieval(self):
+        probe = self.report["c003_probe"]
+        self.assertEqual(probe["kind"], "manually_authored_source_derived_probe_not_blinded_holdout")
+        self.assertEqual(probe["questions_blob"], evidence.C003_QUESTIONS_BLOB)
+        self.assertEqual((probe["docs"], probe["cases"]), (123, 27))
+        self.assertTrue(probe["no_score_threshold_is_adopted"])
+        self.assertEqual(set(probe["modes"]), {"svd_float", "svd_binary", "onto_lexical"})
+        docs = evidence.suggest.load_docs(AOI / evidence.CROSS_DOMAIN_RESULTS)
+        cases = evidence.read_c003_probe(docs)
+        self.assertEqual(len(cases), 27)
+        for key, result in probe["modes"].items():
+            with self.subTest(mode=key):
+                self.assertEqual((result["positives"], result["negatives"]), (18, 9))
+                self.assertEqual(len(result["cases"]), len(cases))
+                self.assertEqual(result["top1"],
+                                 sum(row["top1_correct"] for row in result["cases"]))
+                self.assertEqual(result["top5"],
+                                 sum(row["top5_correct"] for row in result["cases"]))
+                self.assertEqual(result["negative_nonempty"], sum(
+                    row["type"] == "out_of_scope" and bool(row["top5"])
+                    for row in result["cases"]))
+                self.assertEqual([row["threshold"] for row in
+                                  result["cutoff_diagnostics_not_calibration"]],
+                                 list(evidence.PREDECLARED_CUTOFFS))
+                self.assertTrue(all(row["expected"] != item[0] if row["expected"] is None
+                                    else True for row in result["cases"]
+                                    for item in row["top5"]))
+        kg = evidence.load_onto(ONTO)
+        suggest = evidence.suggest
+        index = kg.vector_index(dict(docs), keep=suggest.LEXICAL_KEEP,
+                                sizes=suggest.LEXICAL_SIZES)
+        with patch.dict(sys.modules, knowledgegraph=kg):
+            for row in probe["modes"]["onto_lexical"]["cases"]:
+                with self.subTest(q=row["q"]):
+                    hint = suggest.similar_candidates(row["q"], docs, mode="lexical",
+                                                      threshold=None, index=index)
+                    self.assertEqual((hint["status"], hint["selected"]),
+                                     ("判定不能", None))
+                    self.assertEqual(
+                        [(item["id"], item["similarity"]) for item in hint["candidates"]],
+                        row["top5"])
+
+    def test_frozen_probe_curve_is_diagnostic_not_a_score_gate(self):
+        rows = [
+            {"q": "positive", "type": "paraphrase", "expect": "O1"},
+            {"q": "negative", "type": "out_of_scope", "expect": None},
+        ]
+        def rank(q, k):
+            return {"positive": [("O1", 0.25)],
+                    "negative": [("O2", 0.4)]}[q][:k]
+        got = evidence.score_c003_probe(rank, rows)
+        self.assertEqual((got["top1"], got["top5"]), (1, 1))
+        self.assertEqual(got["negative_nonempty"], 1)
+        bins = got["cutoff_diagnostics_not_calibration"]
+        self.assertEqual(bins[0]["negative_candidate_at_or_above"], 1)
+        self.assertEqual(bins[-1]["negative_candidate_at_or_above"], 0)
+        self.assertEqual(bins[2]["positive_correct_top1_at_or_above"], 0)
+
     def test_caller_preserves_explicit_ids_and_unconfirmed_candidates(self):
         kg = evidence.load_onto(ONTO)
         docs, cases = evidence.read_inputs(RESULTS)
