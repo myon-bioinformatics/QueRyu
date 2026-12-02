@@ -302,6 +302,71 @@ print(json.dumps(out, ensure_ascii=False))
         self.assertEqual(bins[-1]["negative_candidate_at_or_above"], 0)
         self.assertEqual(bins[2]["positive_correct_top1_at_or_above"], 0)
 
+    def test_actual_aoi_inbox_lexical_shadow_preserves_deterministic_answers(self):
+        # The real Aoi consumer receives its normal SVD result, then a second
+        # call routes only the candidate provider through pinned ONTO. There is
+        # no production mode selection or change to the Aoi checkout.
+        _, cases = evidence.read_inputs(RESULTS)
+        questions = [
+            next(c["q"] for c in cases if c["type"] == "explicit" and c["expect"] == "E25"),
+            next(c["q"] for c in cases if c["type"] == "paraphrase_with_id_mention"),
+            next(c["q"] for c in cases if c["type"] == "negative_unregistered"),
+            next(c["q"] for c in cases if c["type"] == "paraphrase" and c["expect"] == "P178"),
+            "P999 の判例は？",
+            "E25 に雨の日だけの判例はある？",
+        ]
+        script = """
+import json, sys
+from pathlib import Path
+aoi, queryu, onto, results = map(Path, sys.argv[1:5])
+sys.path[:0] = [str(aoi / "nagoyaction/inbox"), str(queryu / "ask"), str(aoi), str(onto)]
+import suggest
+import knowledgegraph as kg
+from inbox import ask_question
+docs = suggest.load_docs(results)
+lexical_index = kg.vector_index(dict(docs), keep=suggest.LEXICAL_KEEP,
+                                sizes=suggest.LEXICAL_SIZES)
+original = suggest.similar_candidates
+def lexical_shadow(*args, **kwargs):
+    kwargs.pop("mode", None)
+    kwargs.pop("index", None)
+    return original(*args, mode="lexical", index=lexical_index, **kwargs)
+out = []
+for question in sys.argv[5:]:
+    before, before_render = ask_question(question, results, suggest_threshold=None)
+    suggest.similar_candidates = lexical_shadow
+    try:
+        after, after_render = ask_question(question, results, suggest_threshold=None)
+    finally:
+        suggest.similar_candidates = original
+    out.append({"question": question, "before": before, "after": after,
+                "before_render": before_render, "after_render": after_render})
+print(json.dumps(out, ensure_ascii=False))
+"""
+        run = subprocess.check_output(
+            [sys.executable, "-S", "-c", script, str(AOI), str(ROOT),
+             str(ONTO), str(RESULTS), *questions], text=True, timeout=90)
+        rows = json.loads(run)
+        self.assertEqual(len(rows), len(questions))
+        for row in rows:
+            with self.subTest(q=row["question"]):
+                before, after = row["before"], row["after"]
+                for key in ("query", "unread", "result", "reader"):
+                    self.assertEqual(before[key], after[key], key)
+                self.assertEqual(after["suggestion_status"] in ("判定不能", None), True)
+                self.assertTrue(all(
+                    item["id"] in self.report["onto"][self.report["gate"]["candidate"]]["ranks"]
+                    or item["id"] in self.report["legacy_svd"]["float"]["ranks"]
+                    or item["id"].startswith(("P", "E"))
+                    for item in after["suggestions"]))
+                if after["suggestions"]:
+                    self.assertIn("候補。答えではない", row["after_render"])
+                    self.assertEqual(after["suggestion_status"], "判定不能")
+                if before["result"]["answer"] == "判定不能":
+                    self.assertEqual(after["result"]["answer"], "判定不能")
+        self.assertEqual(rows[4]["after"]["query"]["target"], "P999")
+        self.assertEqual(rows[4]["after"]["result"]["answer"], "判定不能")
+
     def test_caller_preserves_explicit_ids_and_unconfirmed_candidates(self):
         kg = evidence.load_onto(ONTO)
         docs, cases = evidence.read_inputs(RESULTS)
