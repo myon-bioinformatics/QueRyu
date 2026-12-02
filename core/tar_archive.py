@@ -138,6 +138,15 @@ def _scan(path: Path, *, selected: str | None = None,
                 if count != member.size:
                     raise CacheIntegrityError(f"truncated tar member: {name}")
                 records.append({"name": name, "bytes": count, "sha256": digest.hexdigest()})
+            # tarfile can silently ignore missing terminators or appended garbage.
+            # Require two zero end blocks and zero-only padding after the last body.
+            with Path(path).open("rb") as handle:
+                handle.seek(archive.offset)
+                if handle.read(1024) != bytes(1024):
+                    raise CacheIntegrityError("missing tar end markers")
+                while padding := handle.read(_CHUNK):
+                    if any(padding):
+                        raise CacheIntegrityError("nonzero data after tar end markers")
     except (tarfile.TarError, EOFError, OSError) as exc:
         raise CacheIntegrityError(f"invalid tar archive: {exc}") from exc
     return records
