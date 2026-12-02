@@ -10,7 +10,10 @@ import tarfile
 import tracemalloc
 from pathlib import Path
 
-import pytest
+try:
+    import pytest
+except ImportError:  # python -S unittest discovery only imports this module
+    pytest = None
 
 import queryu
 from cache_core import Cache, CacheIntegrityError
