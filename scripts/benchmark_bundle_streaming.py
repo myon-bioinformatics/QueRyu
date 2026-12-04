@@ -1,23 +1,20 @@
-"""Compare QueRyu #108's former BytesIO exporter with the disk-backed exporter.
+"""Measure the canonical streaming tar exporter and verify exact round-trip.
 
-Offline, stdlib only. Reports elapsed time, traced Python peak memory and a
-verified round-trip for each archive. The legacy implementation here is a
-benchmark reference only, never part of production execution.
+Offline, stdlib only. Reports elapsed time, peak Python memory, exact source
+digest and restored cache identity. No alternative/legacy archive implementation.
 
 Usage:
-  python scripts/benchmark_bundle_export.py --sizes 16 64 --blob-mib 2
-  python scripts/benchmark_bundle_export.py --sizes 4 --spell 4096
+  python -S scripts/benchmark_bundle_streaming.py --sizes 16 64 --blob-mib 2
+  python -S scripts/benchmark_bundle_streaming.py --sizes 4 --spell 4096
 """
 from __future__ import annotations
 
 import argparse
 import gc
 import hashlib
-import io
 import json
 import random
 import sys
-import tarfile
 import tempfile
 import time
 import tracemalloc
@@ -28,29 +25,6 @@ sys.path.insert(0, str(ROOT))
 import queryu  # noqa: E402
 from queryu import _Cache as Cache  # noqa: E402
 from queryu import share as cs  # noqa: E402
-
-
-def former_bytesio_export(cache: Cache, entries: list[dict], path: Path) -> dict:
-    """The ordinary-tar memory path from #108, frozen for benchmarking."""
-    rows, files = [], {}
-    for entry in entries:
-        cache.body_bytes(entry)
-        rows.append(entry)
-        files[entry["file"]] = cache._body_path(entry["file"]).read_bytes()
-    manifest = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows).encode()
-    header = json.dumps({"schema": queryu.BUNDLE_SCHEMA, "entries": len(rows), "blobs": len(files),
-                         "created_at": queryu._bundle_created_at(),
-                         "source_version": cache.source_version}, ensure_ascii=False).encode()
-    packed = io.BytesIO()
-    with tarfile.open(fileobj=packed, mode="w") as archive:
-        for name, data in (("bundle.json", header), ("manifest.jsonl", manifest),
-                           *sorted((f"blobs/{Path(f).name}", c) for f, c in files.items())):
-            info = tarfile.TarInfo(name)
-            info.size, info.mtime, info.mode = len(data), 0, 0o644
-            archive.addfile(info, io.BytesIO(data))
-    tar = packed.getvalue()
-    path.write_bytes(tar)
-    return {"sha256": hashlib.sha256(tar).hexdigest()}
 
 
 def measure(exporter, cache, entries, output, *, spell=None):
@@ -131,16 +105,10 @@ def main(argv=None):
             for size in args.sizes:
                 source, entries = make_cache(root / f"cache-{size}", size, args.blob_mib)
                 comparison = {"input_mib": size, "blob_mib": args.blob_mib}
-                baseline = root / f"old-{size}.tar"
-                current = root / f"new-{size}.tar"
-                comparison["old_bytesio"] = measure(former_bytesio_export, source, entries, baseline)
+                current = root / f"bundle-{size}.tar"
                 comparison["streaming_tar"] = measure(cs.export_bundle, source, entries, current)
-                assert comparison["old_bytesio"]["tar_sha256"] == comparison["streaming_tar"]["tar_sha256"], (
-                    "same-timestamp tar identity changed"
-                )
-                for name, path in (("old", baseline), ("new", current)):
-                    check_round_trip(source, entries, path, root / f"restore-{name}-{size}",
-                                     expected_sha256=comparison["streaming_tar"]["tar_sha256"])
+                check_round_trip(source, entries, current, root / f"restore-{size}",
+                                 expected_sha256=comparison["streaming_tar"]["tar_sha256"])
                 comparison["round_trip"] = True
                 if args.spell is not None:
                     encoded = root / f"spell-{size}.txt"

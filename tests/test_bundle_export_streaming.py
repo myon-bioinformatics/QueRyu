@@ -138,3 +138,19 @@ def test_corrupt_cached_blob_is_rejected_before_archive_publish(tmp_path):
         cs.export_bundle(cache, [row], tmp_path / "invalid.tar")
     assert not (tmp_path / "invalid.tar").exists()
     assert not (tmp_path / "invalid.tar.partial").exists()
+
+
+def test_streaming_benchmark_has_no_legacy_exporter(capsys):
+    from scripts import benchmark_bundle_streaming as bench
+
+    root = Path(__file__).resolve().parents[1]
+    assert not (root / "scripts/benchmark_bundle_export.py").exists()
+    assert bench.main(["--sizes", "1", "--blob-mib", "1"]) == 0
+    rows = json.loads(capsys.readouterr().out)
+    assert len(rows) == 1
+    result = rows[0]
+    assert set(result) == {"input_mib", "blob_mib", "streaming_tar", "round_trip"}
+    assert result["input_mib"] == result["blob_mib"] == 1
+    assert result["round_trip"] is True
+    assert len(result["streaming_tar"]["tar_sha256"]) == 64
+    assert result["streaming_tar"]["archive_mib"] > 0
