@@ -1,5 +1,5 @@
 """🌐 Fleet contracts through the parent's shared checks (vendor/fleet_check.py):
-🔒 vendor lock · 📌 parent pins · ⏱️ benchmark guard (-S / -O) · 🧾 CI source receipts.
+🔒 vendor lock · 📌 parent pins · 🧾 frozen benchmark evidence and CI source receipts.
 
 Aoi は子を subtree で持ち、全部の子のテストを1回の pytest で動かす。最上位の `vendor` パッケージは子どうしで
 ぶつかるので、fleet_check はファイルの場所から固有の名前で読み込む。
@@ -63,35 +63,18 @@ def test_parent_workflow_references_use_reviewed_rollout_commit():
     assert set(refs) == {PARENT_WORKFLOW_PIN}, refs
 
 
-# ==== ⏱️ benchmark: scripts/benchmark_query_retention.py in normal and optimized subprocesses（旧 test_queryu_cache.py）
+# ==== 🧾 Frozen historical query-memory result; only current code is executed.
 
-# 比較の基準（旧 cache_share.py の代わり）: 今の share.query に、差し替えられる _rows を通す
-BASELINE = b"""import queryu
-from unittest import mock
-def _rows(cache):
-    return queryu._share_rows(cache)
-def query(cache, **kw):
-    with mock.patch.object(queryu, "_share_rows", lambda c: _rows(c)):
-        return queryu.share.query(cache, **kw)
-"""
+def test_query_retention_keeps_evidence_without_obsolete_benchmark():
+    import json
 
-
-class BenchmarkValidationTests(unittest.TestCase):
-    def test_parity_in_both_interpreter_modes(self):
-        for optimized in (False, True):
-            for mismatch in (False, True):
-                with self.subTest(optimized=optimized, mismatch=mismatch):
-                    patch = f"g['subprocess'].check_output = mock.Mock(return_value={BASELINE!r})\n"
-                    if mismatch:
-                        patch += "g['queryu'].share.query = mock.Mock(side_effect=[['first'], ['different']])\n"
-                    result = fleet.run_main(ROOT, "scripts/benchmark_query_retention.py", patch, optimized=optimized)
-                    if mismatch:
-                        self.assertEqual(result.returncode, 1, result.stderr)
-                        self.assertEqual(result.stdout, '')
-                        self.assertIn('result mismatch', result.stderr)
-                    else:
-                        self.assertEqual(result.returncode, 0, result.stderr)
-                        self.assertTrue(result.stdout.startswith('{'), result.stdout)
+    assert not (ROOT / "scripts/benchmark_query_retention.py").exists()
+    receipt = json.loads((ROOT / "docs/query-retention-measurement.json").read_text(encoding="utf-8"))
+    assert receipt["baseline_sha"] == "4c59cb00ca2ba898573e4af95bc4a63492aa5eb9"
+    assert (receipt["rows"], receipt["keys"]) == (100000, 100)
+    assert set(receipt["peak_bytes"]) == {"baseline", "current"}
+    assert all(len(samples) == 3 and all(type(n) is int and n >= 0 for n in samples)
+               for samples in receipt["peak_bytes"].values())
 
 
 # ==== 🧾 CI receipts（旧 test_ci_blueprobe_sources.py）: select the pinned layout without relaxing byte identity
