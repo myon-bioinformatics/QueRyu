@@ -7,7 +7,6 @@ import hashlib
 import json
 import random
 import tarfile
-import tracemalloc
 from pathlib import Path
 
 try:
@@ -18,6 +17,8 @@ except ImportError:  # python -S unittest discovery only imports this module
 import queryu
 from queryu import _Cache as Cache, CacheIntegrityError
 from queryu import share as cs
+
+resource_probe = queryu.load_vendored("queryu_test_xprobe", "vendor/xprobe.py").resource_probe
 
 
 def test_large_tar_streams_to_disk_and_round_trips(tmp_path, monkeypatch):
@@ -40,24 +41,28 @@ def test_large_tar_streams_to_disk_and_round_trips(tmp_path, monkeypatch):
         return actual_open(*args, **kwargs)
 
     out_path = tmp_path / "large.tar"
+    archive_sha256 = None
+
+    def check(result):
+        nonlocal archive_sha256
+        with out_path.open("rb") as stream:
+            archive_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
+        return result["sha256"] == archive_sha256 and result["blobs"] == len(rows)
+
     with monkeypatch.context() as patched:
         patched.setattr(queryu.tarfile, "open", observed_open)
-        tracemalloc.start()
-        try:
-            result = cs.export_bundle(cache, rows, out_path)
-            _, peak = tracemalloc.get_traced_memory()
-        finally:
-            tracemalloc.stop()
+        receipt = resource_probe(
+            lambda: cs.export_bundle(cache, rows, out_path),
+            check=check, input_bytes=sum(row["bytes"] for row in rows),
+            max_peak_bytes=7 * (1 << 20) - 1,
+        )
 
     assert calls and any(
         args and args[0] == out_path.with_name(out_path.name + ".partial")
         and kwargs.get("mode") == "x" and "fileobj" not in kwargs
         for args, kwargs in calls
     )
-    assert peak < 7 * (1 << 20), f"plain tar retained too much Python heap: {peak} bytes"
-    with out_path.open("rb") as stream:
-        assert result["sha256"] == hashlib.file_digest(stream, "sha256").hexdigest()
-    assert result["blobs"] == len(rows)
+    assert receipt["passed"], receipt
 
     with tarfile.open(out_path, "r:") as archive:
         members = archive.getmembers()
@@ -66,7 +71,7 @@ def test_large_tar_streams_to_disk_and_round_trips(tmp_path, monkeypatch):
     restored = Cache(tmp_path / "restored")
     imported = cs.import_bundle(restored, out_path)
     assert imported["added"] == len(rows)
-    assert imported["bundle_sha256"] == result["sha256"]
+    assert imported["bundle_sha256"] == archive_sha256
     for original, copied in zip(rows, cs.query(restored)):
         assert copied["sha256"] == original["sha256"]
         assert copied["bytes"] == original["bytes"]

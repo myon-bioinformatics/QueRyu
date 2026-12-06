@@ -72,6 +72,24 @@
       "destination": "vendor/gh_identity-LICENSE",
       "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
       "sha256": "15f66204c4a6a1ce0c94f0ed4319ff9400f872e85fd32c95f21695c2f231af59"
+    },
+    {
+      "repository": "myon-bioinformatics/xprobe",
+      "ref": "c65c8770e2aaf2726d1fe13324f176e1aa211488",
+      "commit": "c65c8770e2aaf2726d1fe13324f176e1aa211488",
+      "source": "xprobe.py",
+      "destination": "vendor/xprobe.py",
+      "blob_sha": "2c6887988da89030ed94430ae0fd976696e198d3",
+      "sha256": "2e344e8c92a5211a1fd9090a047ad342d4487192d18ae6ee90beb539e78b703a"
+    },
+    {
+      "repository": "myon-bioinformatics/xprobe",
+      "ref": "c65c8770e2aaf2726d1fe13324f176e1aa211488",
+      "commit": "c65c8770e2aaf2726d1fe13324f176e1aa211488",
+      "source": "LICENSE",
+      "destination": "vendor/xprobe-LICENSE",
+      "blob_sha": "4ec4989b801bf1a3df6184d21f79e6e7ed5931f6",
+      "sha256": "15f66204c4a6a1ce0c94f0ed4319ff9400f872e85fd32c95f21695c2f231af59"
     }
   ]
 }

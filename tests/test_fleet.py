@@ -18,7 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
 fleet = load_vendored("queryu_fleet_check", "vendor/fleet_check.py")
 
 PARENT_WORKFLOW_PIN = "main"  # 🔁 own sources follow main, as the siblings' do (2026-12-01)
-ACCEPTED = {"vendor/fleet_check.py": "eee8c096fc753465a5d5a26264e64c12e555638f",
+ACCEPTED = {"vendor/xprobe.py": "c65c8770e2aaf2726d1fe13324f176e1aa211488",
+            "vendor/xprobe-LICENSE": "c65c8770e2aaf2726d1fe13324f176e1aa211488",
+            "vendor/fleet_check.py": "eee8c096fc753465a5d5a26264e64c12e555638f",
             "vendor/cli_args.py": "ffe38fc0d8d1214b5e92becb703f36b1b2acf32f",
             "vendor/cli_args-LICENSE": "ffe38fc0d8d1214b5e92becb703f36b1b2acf32f",
             "vendor/gh_identity.py": "89c69ac90c525dd3adafcaa5e0f9a70cbf24a49e",
@@ -26,6 +28,8 @@ ACCEPTED = {"vendor/fleet_check.py": "eee8c096fc753465a5d5a26264e64c12e555638f",
             "vendor/cacherecycle.py": "fef40f5bdf613baa831e4c1ffb421be01b43f51e",        # CCCC canonical byte storage
             "vendor/CaChereCyCle-LICENSE": "fef40f5bdf613baa831e4c1ffb421be01b43f51e"}
 SOURCES = {  # destination -> (repository, source)
+    "vendor/xprobe.py": ("myon-bioinformatics/xprobe", "xprobe.py"),
+    "vendor/xprobe-LICENSE": ("myon-bioinformatics/xprobe", "LICENSE"),
     "vendor/aoi/shrink/numpy_min.py": ("myon-bioinformatics/Aoi", "shrink/numpy_min.py"),
     "vendor/fleet_check.py": (fleet.PARENT, "fleet_check.py"),
     "vendor/cli_args.py": ("myon-bioinformatics/cli_args", "cli_args.py"),
