@@ -5,6 +5,7 @@ on:
   pull_request:
   schedule:
     - cron: "30 7 * * *"
+    - cron: "30 0-6,8-23 * * *"  # 📜 hourly: follow main only when the parent's AGENTS.md template moved
 permissions:
   contents: read
 concurrency:
@@ -36,6 +37,7 @@ jobs:
             {"script":"-c","args":["import json\nfrom pathlib import Path\nfrom tempfile import TemporaryDirectory\nfrom queryu import Cache\n\nwith TemporaryDirectory() as work:\n    cache = Cache(Path(work))\n    entry = cache.put(\"page\", \"https://example.invalid/page\", \"fixture\", 200, b\"<p>offline</p>\", {})\n    snapshot = cache.snapshot(entry)\n    print(json.dumps({\"body\": snapshot[\"html\"], \"sha256\": snapshot[\"response_sha256\"],\n                      \"size\": entry[\"bytes\"]}, sort_keys=True))"]}
 
   changes:
+    if: github.event.schedule != '30 0-6,8-23 * * *'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -58,7 +60,7 @@ jobs:
   resolve-vendor:
     name: Resolve Aoi and BlueProbe
     needs: changes
-    if: github.event_name != 'pull_request' && (needs.changes.outputs.product_changed == 'true' || github.event_name == 'schedule')
+    if: ${{ (github.event_name != 'pull_request' && (needs.changes.outputs.product_changed == 'true' || github.event_name == 'schedule')) && github.event.schedule != '30 0-6,8-23 * * *' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -83,10 +85,7 @@ jobs:
         run: python3 -S vendor/gh_identity.py repo-identity myon-bioinformatics/BlueProbe --expected-id 1418210841 --expected-branch main --head-only --github-output "$GITHUB_OUTPUT"
 
   test:
-    if: >-
-      !cancelled() && needs.changes.result == 'success' &&
-      (needs.changes.outputs.product_changed == 'true' || github.event_name == 'schedule') &&
-      (github.event_name == 'pull_request' || needs.resolve-vendor.result == 'success')
+    if: ${{ !cancelled() && (needs.changes.result == 'success' && (needs.changes.outputs.product_changed == 'true' || github.event_name == 'schedule') && (github.event_name == 'pull_request' || needs.resolve-vendor.result == 'success')) && github.event.schedule != '30 0-6,8-23 * * *' }}
     needs: [changes, resolve-vendor]
     name: pytest (Python ${{ matrix.python }})
     runs-on: ubuntu-latest
@@ -166,7 +165,7 @@ jobs:
 
   failure-identity:
     needs: [changes, resolve-vendor, test, actionlint, python-result-parity, follow-main]
-    if: ${{ !cancelled() && (needs.changes.outputs.product_changed == 'true' || github.event_name == 'schedule' || contains(needs.*.result, 'failure')) }}
+    if: ${{ !cancelled() && ((needs.changes.outputs.product_changed == 'true' || github.event_name == 'schedule') && github.event.schedule != '30 0-6,8-23 * * *' || contains(needs.*.result, 'failure')) }}
     permissions:
       contents: read
       actions: read
@@ -185,6 +184,7 @@ jobs:
     permissions:
       contents: write
     with:
+      agents-check-cron: "30 0-6,8-23 * * *"
       # The suite reads Aoi, BlueProbe and NagoyAction main, as the test job does.
       check: python -S scripts/ci_checks.py run-tests --python 3.15 --deps-dir .test-deps/follow-main --junitxml reports/follow-main.xml
 
