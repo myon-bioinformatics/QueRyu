@@ -3458,22 +3458,8 @@ def first_parent_lag(chain, pinned):
             "tip": normalized[0]["sha"]}
 
 
-def load_first_parent(repo, ref, pinned, *, max_bytes=16 * 1024 * 1024, timeout=30):
-    """Read a local first-parent chain and return (lag, SHA-256 of listing).
-
-    Resolve the branch and pin once, then read the immutable branch SHA.
-    Reject truncated output, absent pins and noncontiguous histories; never
-    fetch missing objects or honor replacement refs. The supplied checkout
-    must be trusted. The byte digest identifies the observed rev-list output,
-    not a claim that missing history in a shallow checkout is unrelated.
-    """
-    if not isinstance(repo, str) or not repo:
-        raise ValueError("git repository path is required")
-    if not isinstance(ref, str) or not ref:
-        raise ValueError("branch ref is required")
-    if not isinstance(pinned, str) or not pinned:
-        raise ValueError("pinned sha is required")
-    _git_positive(max_bytes, "max_bytes")
+def _local_first_parent_observer(repo, timeout):
+    """Share the bounded, immutable local Git observation across history queries."""
     if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0:
         raise ValueError("timeout must be positive and finite")
     path = Path(repo)
@@ -3499,6 +3485,26 @@ def load_first_parent(repo, ref, pinned, *, max_bytes=16 * 1024 * 1024, timeout=
             raise GitInspectionError("invalid resolved commit identity")
         return sha
 
+    return observe, resolve
+
+
+def load_first_parent(repo, ref, pinned, *, max_bytes=16 * 1024 * 1024, timeout=30):
+    """Read a local first-parent chain and return (lag, SHA-256 of listing).
+
+    Resolve the branch and pin once, then read the immutable branch SHA.
+    Reject truncated output, absent pins and noncontiguous histories; never
+    fetch missing objects or honor replacement refs. The supplied checkout
+    must be trusted. The byte digest identifies the observed rev-list output,
+    not a claim that missing history in a shallow checkout is unrelated.
+    """
+    if not isinstance(repo, str) or not repo:
+        raise ValueError("git repository path is required")
+    if not isinstance(ref, str) or not ref:
+        raise ValueError("branch ref is required")
+    if not isinstance(pinned, str) or not pinned:
+        raise ValueError("pinned sha is required")
+    _git_positive(max_bytes, "max_bytes")
+    observe, resolve = _local_first_parent_observer(repo, timeout)
     tip, resolved = resolve(ref), resolve(pinned)
     listing = observe(["rev-list", "--first-parent", "--parents", "--end-of-options", tip], max_bytes)
     chain = []
@@ -3510,6 +3516,44 @@ def load_first_parent(repo, ref, pinned, *, max_bytes=16 * 1024 * 1024, timeout=
     if not chain or chain[0]["sha"] != tip:
         raise GitInspectionError("first-parent listing does not start at resolved tip")
     return first_parent_lag(chain, resolved), hashlib.sha256(listing).hexdigest()
+
+
+def first_parent_tree_match(repo, ref, tree_sha, *, max_bytes=16 * 1024 * 1024, timeout=30):
+    """Return the pinned tip and newest first-parent commit with the exact root tree.
+
+    Resolve the tip once and use commit headers only, including in a tree-filtered
+    bare repository. A successful absence requires a complete first-parent
+    history. Shallow, truncated, malformed and inconsistent observations raise.
+    No fetch, writes, replacement refs or lazy object retrieval.
+    """
+    if not _is_sha(tree_sha, oid=True):
+        raise ValueError("tree sha must be a full lowercase Git object ID")
+    _git_positive(max_bytes, "max_bytes")
+    repo = _git_path(repo)
+    observe, resolve = _local_first_parent_observer(repo, timeout)
+    tip = resolve(ref)
+    if len(tree_sha) != len(tip):
+        raise ValueError("tree and commit object ID widths differ")
+    if observe(["rev-parse", "--is-shallow-repository"], 4096).strip() != b"false":
+        raise GitInspectionError("first-parent tree lookup requires complete history")
+    listing = observe(["log", "--first-parent", "--no-color", "--no-decorate",
+                       "--no-show-signature", "--no-notes", "--format=%H%x20%T%x20%P",
+                       "--end-of-options", tip], max_bytes)
+    chain, match = [], None
+    for line in listing.decode("ascii").splitlines():
+        parts = line.split()
+        if len(parts) < 2:
+            raise GitInspectionError("invalid first-parent tree listing")
+        commit, tree, *parents = parts
+        if not _is_sha(tree, oid=True) or len(tree) != len(tip):
+            raise GitInspectionError("invalid first-parent tree identity")
+        chain.append({"sha": commit, "parents": parents})
+        if match is None and tree == tree_sha:
+            match = commit
+    if not chain or chain[0]["sha"] != tip or chain[-1]["parents"]:
+        raise GitInspectionError("incomplete first-parent tree listing")
+    first_parent_lag(chain, tip)  # validate IDs, order and continuity before returning any match
+    return {"tip": tip, "tree": tree_sha, "match": match}
 
 
 def git_log(root=".", *, max_count=50, path=None, max_bytes=1_000_000):

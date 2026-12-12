@@ -1225,12 +1225,45 @@ def main(argv: list[str] | None = None) -> int:
     cg.add_argument("--max-bytes", type=int, default=1 << 30)
     cg.add_argument("--sha256")
     cg.add_argument("--archive-sha256")
+    p = sub.add_parser("cache", help="content-addressed verified byte cache (local directory)")
+    p.add_argument("--directory", required=True, type=Path)
+    p.add_argument("--max-bytes", type=int, default=16 * 1024 * 1024)
+    commands = p.add_subparsers(dest="cache_command", required=True)
+    cp = commands.add_parser("put")
+    cp.add_argument("file", type=Path)
+    cg = commands.add_parser("get")
+    cg.add_argument("key")
+    cg.add_argument("--sha256", required=True)
+    cg.add_argument("--size", type=int, required=True)
+    cg.add_argument("--out", required=True, help="new output file, or - for stdout")
     args = parser.parse_args(argv)
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="backslashreplace")  # emoji on a cp1252 console must not crash
     try:
-        if args.command == "archive":
+        if args.command == "cache":
+            cache = BinaryCache(args.directory, max_bytes=args.max_bytes)
+            if args.cache_command == "put":
+                with args.file.open("rb") as source:
+                    data = source.read(cache.max_bytes + 1)
+                if len(data) > cache.max_bytes:
+                    raise ValueError("binary cache input exceeds max_bytes")
+                digest = hashlib.sha256(data).hexdigest()
+                if digest in cache:
+                    cache.restore_verified(digest, sha256=digest, size=len(data))
+                else:
+                    cache[digest] = data
+                    cache.restore_verified(digest, sha256=digest, size=len(data))
+                print(json.dumps({"key": digest, "sha256": digest, "size": len(data)},
+                                 separators=(",", ":")))
+            else:
+                data = cache.restore_verified(args.key, sha256=args.sha256, size=args.size)
+                if args.out == "-":
+                    sys.stdout.buffer.write(data)
+                else:
+                    with Path(args.out).open("xb") as out:
+                        out.write(data)
+        elif args.command == "archive":
             if args.archive_command == "pack":
                 print(json.dumps(archive_pack(args.source, args.out), ensure_ascii=False))
             elif args.archive_command == "list":

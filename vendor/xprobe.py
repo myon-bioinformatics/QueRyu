@@ -3070,19 +3070,19 @@ def pytest_receipt(cases, *, expected_context=None):
             'observations': len(rows) - 2, 'phase_outcomes': counts, 'phase_counts': phases}
 
 
-def cases_from_junit(text, *, max_cases=1000, max_bytes=1_000_000,
+def cases_from_junit(root, *, max_cases=1000,
                      repository=None, commit_sha=None, report_id="junit"):
     """Import pytest-compatible JUnit failure identities, omitting logs and values.
 
     JUnit normally does not contain reconstructable target inputs. The result
     records failed test identities; attach an explicit input via merge_cases
     rather than inventing one. Parameter labels, messages, traceback and system
-    output are omitted. DTD/entity declarations are rejected before XML parsing.
+    output are omitted. Supply a bounded ElementTree root from Ironmate's
+    parse_xml_element, or a locally constructed tree. No XML parsing here.
     """
-    if not isinstance(text, str):
-        raise TypeError('JUnit text must be a string')
+    if not isinstance(root, ET.Element):
+        raise TypeError('JUnit requires an ElementTree root')
     _limit(max_cases, 'max_cases')
-    _limit(max_bytes, 'max_bytes')
     if repository is not None and (not isinstance(repository, str) or
             not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository)):
         raise ValueError("repository must be owner/name")
@@ -3098,14 +3098,6 @@ def cases_from_junit(text, *, max_cases=1000, max_bytes=1_000_000,
                "report_id": report_id}
     prefix = (repository + "@" + (context["commit_sha"] or "unmeasured") + "/"
               if repository is not None else "") + report_id
-    if len(text.encode('utf-8')) > max_bytes:
-        raise ValueError('JUnit exceeds byte limit')
-    if re.search(r'<!\s*(?:DOCTYPE|ENTITY)\b', text, re.I):
-        raise ValueError('DTD and entity declarations are unsupported')
-    try:
-        root = ET.fromstring(text)
-    except ET.ParseError as error:
-        raise ValueError("invalid JUnit XML") from error
     if root.tag not in ('testsuite', 'testsuites'):
         raise ValueError('expected testsuite or testsuites')
     rows = []
@@ -3357,7 +3349,7 @@ def _workflow_escape(text, *, prop=False):
     return text.replace(":", "%3A").replace(",", "%2C") if prop else text
 
 
-def junit_annotations(text, *, max_annotations=50, max_message=300, level="error"):
+def junit_annotations(root, *, max_annotations=50, max_message=300, level="error"):
     """GitHub workflow-command lines (``::error file=…,line=…,title=…::message``) per failed testcase.
 
     CI logs and artifacts are often unreadable for an agent, while check-run
@@ -3366,20 +3358,16 @@ def junit_annotations(text, *, max_annotations=50, max_message=300, level="error
     first line of the failure message (it is already in the job log). File and
     line come from the ``file``/``line`` attributes when present (pytest
     ``junit_family=xunit1``), otherwise from ``classname`` (``tests.test_x`` ->
-    ``tests/test_x.py``). DTD/entity declarations are rejected.
+    ``tests/test_x.py``). Supply a bounded ElementTree root.
     """
-    if not isinstance(text, str):
-        raise TypeError("JUnit text must be a string")
+    if not isinstance(root, ET.Element):
+        raise TypeError("JUnit requires an ElementTree root")
     _limit(max_annotations, "max_annotations")
     _limit(max_message, "max_message")
     if level not in ("error", "warning", "notice"):
         raise ValueError("level must be error, warning or notice")
-    if re.search(r"<!\s*(?:DOCTYPE|ENTITY)\b", text, re.I):
-        raise ValueError("DTD and entity declarations are unsupported")
-    try:
-        root = ET.fromstring(text)
-    except ET.ParseError as error:
-        raise ValueError("invalid JUnit XML") from error
+    if root.tag not in ("testsuite", "testsuites"):
+        raise ValueError("expected testsuite or testsuites")
     lines, failed = [], 0
     for case in root.iter("testcase"):
         bad = next((child for child in case if child.tag in ("failure", "error")), None)
@@ -4063,7 +4051,24 @@ def hidden_text_scan(roots=(".",), *, kinds=None, min_severity="medium", max_fil
             "skipped": skipped, "truncated": truncated, "counts": counts, "findings": findings}
 
 
-def _junit_cli(path, *, max_bytes, max_cases, repository, commit_sha, report_id, output=None):
+def _read_junit_root(path, *, max_bytes, xml_source=None):
+    """Read through one trusted Ironmate source; no XML parser fallback."""
+    from runpy import run_path
+
+    _limit(max_bytes, "max_bytes")
+    source = Path(xml_source) if xml_source is not None else Path(__file__).resolve().parent / "vendor/xml_structure.py"
+    if not source.is_file():
+        raise RuntimeError("Ironmate XML provider unavailable; supply its pinned source with --xml-source")
+    provider = run_path(str(source.resolve()))
+    parse, ceiling = provider.get("parse_xml_element"), provider.get("MAX_XML_BYTES")
+    if not callable(parse) or type(ceiling) is not int or ceiling <= 0:
+        raise RuntimeError("invalid Ironmate XML provider")
+    with Path(path).open("rb") as stream:
+        data = stream.read(min(max_bytes, ceiling) + 1)
+    return parse(data, max_bytes=max_bytes)
+
+
+def _junit_cli(path, *, max_bytes, max_cases, repository, commit_sha, report_id, output=None, xml_source=None):
     """Import a local JUnit file and preserve the JSON/exit contract in both CLIs."""
     import os
     import sys
@@ -4077,14 +4082,11 @@ def _junit_cli(path, *, max_bytes, max_cases, repository, commit_sha, report_id,
         return status
 
     try:
-        _limit(max_bytes, "max_bytes")
-        with Path(path).open("rb") as stream:
-            data = stream.read(max_bytes + 1)
-        if len(data) > max_bytes:
-            raise ValueError("JUnit exceeds byte limit")
-        report = cases_from_junit(data.decode("utf-8"), max_bytes=max_bytes,
-                                  max_cases=max_cases, repository=repository,
+        root = _read_junit_root(path, max_bytes=max_bytes, xml_source=xml_source)
+        report = cases_from_junit(root, max_cases=max_cases, repository=repository,
                                   commit_sha=commit_sha, report_id=report_id)
+    except RuntimeError as error:
+        return failure("provider_unavailable", type(error).__name__, 2, "Ironmate XML provider required")
     except OSError as error:
         return failure("io_error", type(error).__name__, 2)
     except (ValueError, LookupError) as error:
@@ -4185,6 +4187,7 @@ def main(argv=None):
     parser.add_argument("--output", metavar="FILE",
                         help="Atomically write complete --junit JSON to FILE on exit 0 only (never on error/truncation)")
     modes.add_argument("--annotate-junit", metavar="FILE", help="Print ::error workflow commands for failed JUnit testcases")
+    parser.add_argument("--xml-source", metavar="FILE", help="Trusted pinned Ironmate xml_structure.py for JUnit modes (default: vendor/xml_structure.py beside xprobe)")
     modes.add_argument("--emoji", action="store_true", help="Emoji used under --root: counts, spellings, files")
     modes.add_argument("--emoji-find", metavar="WORDS", help="Emoji whose Unicode name has these words (e.g. 'house', 'flag jp')")
     modes.add_argument("--emoji-explain", metavar="TEXT", help="Split TEXT into emoji sequences with names and code points")
@@ -4216,11 +4219,13 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.text_report and args.read_text_file is None:
         parser.error("--text-report requires --read-text")
+    if args.xml_source is not None and args.junit is None and args.annotate_junit is None:
+        parser.error("--xml-source requires a JUnit mode")
     if args.junit is not None:
         return _junit_cli(args.junit, max_bytes=args.max_bytes, max_cases=args.max_matches,
                           repository=args.repository, commit_sha=args.commit_sha,
                           report_id=args.report_id if args.report_id is not None else "junit",
-                          output=args.output)
+                          output=args.output, xml_source=args.xml_source)
     if any(v is not None for v in (args.repository, args.commit_sha, args.report_id, args.output)):
         parser.error("--repository, --commit-sha, --report-id and --output require --junit")
     if args.python_code_call and not args.retired_import:
@@ -4334,7 +4339,8 @@ def main(argv=None):
                 print(json.dumps(report, ensure_ascii=True, sort_keys=True, indent=2))
             return 2 if report["truncated"] else (0 if rows else 1)
         if args.annotate_junit is not None:
-            for line in junit_annotations(Path(args.annotate_junit).read_text(encoding="utf-8")):
+            root = _read_junit_root(args.annotate_junit, max_bytes=args.max_bytes, xml_source=args.xml_source)
+            for line in junit_annotations(root):
                 print(line)
             return 0
         if args.emoji_find is not None or args.emoji_explain is not None:
