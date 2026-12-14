@@ -21,6 +21,8 @@ on:
       - ".github/workflows/pages.yml"
       - "queryu.py"
       - "queryulib/*.py"
+  schedule:
+    - cron: "3 18 * * *"   # 🔁 daily: the guide follows PySaiyanWeBoo@main (the shared header) and the code its 🧩 機能一覧 reads
 
 permissions:
   contents: read
