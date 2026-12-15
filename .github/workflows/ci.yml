@@ -196,7 +196,7 @@ jobs:
 
   follow-main-failure-identity:
     # The candidate is another checkout: its JUnit keeps its own scope, attempt and commit.
-    needs: [follow-main]
+    needs: [resolve-vendor, follow-main]
     if: ${{ !cancelled() && contains(needs.*.result, 'failure') }}
     permissions:
       contents: read
