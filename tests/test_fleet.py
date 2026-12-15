@@ -252,3 +252,12 @@ def test_scheduled_suite_checks_the_published_commit_and_tree():
         assert "needs.follow-main.outputs.result-tree-sha == ''" in job
         assert 'git diff --exit-code "$EXPECTED_TREE"' in job
     assert "commit-sha: ${{ github.event_name == 'schedule' && needs.follow-main.outputs.result-commit-sha || (github.event_name != 'schedule' && (github.event.pull_request.head.sha || github.sha)) || '' }}" in fleet.workflow_job(ROOT, "failure-identity", "ci.yml")
+
+    lint = fleet.workflow_job(ROOT, "actionlint", "ci.yml")
+    assert "needs: [changes, follow-main]" in lint
+    assert "needs.changes.result == 'success'" in lint
+    assert "github.event_name != 'schedule' && needs.changes.outputs.workflow_changed == 'true'" in lint
+    assert "github.event.schedule == '30 7 * * *' && needs.follow-main.result == 'success'" in lint
+    assert "require-synchronized-checkout: ${{ github.event_name == 'schedule' }}" in lint
+    for kind in ("commit", "tree"):
+        assert f"checkout-{kind}-sha: ${{{{ github.event_name == 'schedule' && needs.follow-main.outputs.result-{kind}-sha || '' }}}}" in lint
