@@ -70,9 +70,8 @@ jobs:
 
   resolve-vendor:
     name: Resolve test dependencies
-    # Independent of the change classification: it runs beside `changes`, so the test lane waits for one handoff.
-    needs: [follow-main]
-    if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.follow-main.result == 'success') && github.event.schedule != '30 0-6,8-23 * * *' }}
+    # Resolve once before the daily candidate gate and both Python test lanes.
+    if: github.event.schedule != '30 0-6,8-23 * * *'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -81,21 +80,12 @@ jobs:
       nagoyaction_sha: ${{ steps.nagoyaction.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout
         with:
-          ref: ${{ github.event_name != 'schedule' && github.sha || needs.follow-main.outputs.result-commit-sha }}
+          ref: ${{ github.sha }}
           sparse-checkout: |
             /vendor/gh_identity.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      - name: Reject mismatched scheduled checkout
-        if: github.event_name == 'schedule' && (needs.follow-main.outputs.result-commit-sha == '' || needs.follow-main.outputs.result-tree-sha == '' || steps.checkout.outputs.commit != needs.follow-main.outputs.result-commit-sha)
-        run: exit 1
-      - name: Verify scheduled checkout tree
-        if: github.event_name == 'schedule'
-        env:
-          EXPECTED_TREE: ${{ needs.follow-main.outputs.result-tree-sha }}
-        run: git diff --exit-code "$EXPECTED_TREE" 'HEAD^{tree}'
       - name: Resolve Aoi main
         id: aoi
         env:
@@ -221,15 +211,19 @@ jobs:
 
   # 🔁 own sources follow main: on schedule, take main of own repositories and push to main
   follow-main:
-    if: github.event_name == 'schedule'
+    needs: [resolve-vendor]
+    if: ${{ !cancelled() && github.event_name == 'schedule' && (github.event.schedule == '30 0-6,8-23 * * *' || needs.resolve-vendor.result == 'success') }}
     uses: myon-bioinformatics/myon-bioinformatics/.github/workflows/reusable-follow-main.yml@main
     permissions:
       contents: write
     with:
       agents-check-cron: "30 0-6,8-23 * * *"
-      # The suite reads Aoi, BlueProbe and NagoyAction main, as the test job does.
+      # Daily gate and later lanes share the resolver's three exact commits.
+      # Hourly AGENTS drift uses the existing candidate-only check when necessary.
       junit-report: true
-      check: python -S scripts/ci_checks.py run-tests --python 3.15 --deps-dir .test-deps/follow-main --junitxml "$RUNNER_TEMP/follow-main-junit.xml"
+      check: >-
+        python -S scripts/ci_checks.py run-tests --python 3.15 --deps-dir .test-deps/follow-main --junitxml "$RUNNER_TEMP/follow-main-junit.xml"
+        ${{ github.event.schedule == '30 7 * * *' && format('--dependency-shas "{0}" "{1}" "{2}"', needs.resolve-vendor.outputs.aoi_sha, needs.resolve-vendor.outputs.blueprobe_sha, needs.resolve-vendor.outputs.nagoyaction_sha) || '' }}
 
   actionlint:
     needs: [changes, follow-main]
