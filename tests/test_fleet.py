@@ -250,13 +250,22 @@ def test_ci_observed_pytest_status_uses_cli_args(monkeypatch, tmp_path):
 
 
 def test_scheduled_suite_checks_the_published_commit_and_tree():
-    for name in ["resolve-vendor","test","python-result-parity"]:
+    for name in ["test","python-result-parity"]:
         job = fleet.workflow_job(ROOT, name, "ci.yml")
         assert "follow-main]" in job and "needs.follow-main.result == 'success'" in job
         assert "ref: ${{ github.event_name != 'schedule' && github.sha || needs.follow-main.outputs.result-commit-sha }}" in job
         assert "steps.checkout.outputs.commit != needs.follow-main.outputs.result-commit-sha" in job
         assert "needs.follow-main.outputs.result-tree-sha == ''" in job
         assert 'git diff --exit-code "$EXPECTED_TREE"' in job
+    resolver = fleet.workflow_job(ROOT, "resolve-vendor", "ci.yml")
+    assert "needs: [follow-main]" not in resolver
+    assert "ref: ${{ github.sha }}" in resolver
+    follow = fleet.workflow_job(ROOT, "follow-main", "ci.yml")
+    assert "needs: [resolve-vendor]" in follow
+    assert "github.event.schedule == '30 0-6,8-23 * * *' || needs.resolve-vendor.result == 'success'" in follow
+    assert "github.event.schedule == '30 7 * * *' && format('--dependency-shas" in follow
+    for name in ("aoi", "blueprobe", "nagoyaction"):
+        assert f"needs.resolve-vendor.outputs.{name}_sha" in follow
     assert "commit-sha: ${{ github.event_name == 'schedule' && needs.follow-main.outputs.result-commit-sha || (github.event_name != 'schedule' && (github.event.pull_request.head.sha || github.sha)) || '' }}" in fleet.workflow_job(ROOT, "failure-identity", "ci.yml")
 
     lint = fleet.workflow_job(ROOT, "actionlint", "ci.yml")
@@ -285,3 +294,54 @@ def test_nagoyaction_checkout_identity(monkeypatch, tmp_path, expected):
     else:
         with pytest.raises(SystemExit):
             verify(tmp_path, **args)
+
+
+def test_daily_candidate_fetches_resolved_commits_even_after_main_advances(monkeypatch, tmp_path):
+    from runpy import run_path
+    from types import SimpleNamespace
+
+    checks = run_path(str(ROOT / "scripts/ci_checks.py"))
+    run_tests = checks["cmd_run_tests"]
+    source = tmp_path / "source"
+    source.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=source, check=True)
+    pins = []
+    for i in range(4):
+        (source / "value").write_text(str(i), encoding="utf-8")
+        subprocess.run(["git", "add", "value"], cwd=source, check=True)
+        subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                        "commit", "-qm", str(i)], cwd=source, check=True)
+        pins.append(subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=source, text=True).strip())
+
+    real_run = checks["run_command"]
+    fetched = []
+    def observe(command, **kwargs):
+        argv = list(command.argv)
+        if argv[:2] == ["git", "fetch"]:
+            fetched.append(argv[-1])
+            argv[-2] = source.as_uri()
+            command = checks["Command"](argv)
+        if argv[0] == "uv":
+            return SimpleNamespace(returncode=7)
+        return real_run(command, **kwargs)
+
+    monkeypatch.setitem(run_tests.__globals__, "run_command", observe)
+    assert run_tests(tmp_path, python_version="3.15", run_all="true", selected_suites="[]",
+                     junitxml="report.xml", deps_dir="deps", dependency_shas=pins[:3]) == 7
+    assert fetched == pins[:3]
+    for i, name in enumerate(("aoi", "blueprobe", "nagoyaction")):
+        target = tmp_path / "deps" / name
+        assert subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=target, text=True).strip() == pins[i]
+        assert (target / "value").read_text(encoding="utf-8") == str(i)
+
+
+@pytest.mark.parametrize("pins", [[], ["a" * 40] * 2, ["a" * 40, "", "b" * 40],
+                                  ["a" * 40, "main", "b" * 40]])
+def test_daily_candidate_rejects_missing_or_noncommit_dependencies(tmp_path, pins):
+    from runpy import run_path
+
+    run_tests = run_path(str(ROOT / "scripts/ci_checks.py"))["cmd_run_tests"]
+    with pytest.raises(ValueError, match="dependency-shas"):
+        run_tests(tmp_path, python_version="3.15", run_all="true", selected_suites="[]",
+                  junitxml="report.xml", deps_dir="deps", dependency_shas=pins)
+    assert not (tmp_path / "deps").exists()
