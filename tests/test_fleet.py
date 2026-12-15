@@ -198,9 +198,15 @@ def test_shared_failure_handoff_declarations():
 def test_resolver_sparse_checkout_reads_only_gh_identity():
     job = fleet.workflow_job(ROOT, "resolve-vendor")
     assert "          sparse-checkout: |\n            /vendor/gh_identity.py\n" in job
-    for repo, repo_id in (("Aoi", 1402862784), ("BlueProbe", 1418210841)):
+    for repo, repo_id in (("Aoi", 1402862784), ("BlueProbe", 1418210841), ("NagoyAction", 1423491480)):
         assert (f"run: python3 -S vendor/gh_identity.py repo-identity myon-bioinformatics/{repo} --expected-id {repo_id} "
                 f'--expected-branch main --head-only --github-output "$GITHUB_OUTPUT"\n') in job
+    test = fleet.workflow_job(ROOT, "test")
+    assert "needs.resolve-vendor.result == 'success'" in test
+    for name in ("aoi", "blueprobe", "nagoyaction"):
+        assert f"ref: ${{{{ needs.resolve-vendor.outputs.{name}_sha }}}}" in test
+    assert "NAGOYA_SHA: ${{ needs.resolve-vendor.outputs.nagoyaction_sha }}" in test
+    assert "repo-identity" not in test
     assert "resolve-deps" not in (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     assert (ROOT / "vendor/gh_identity.py").is_file()
 
@@ -261,3 +267,21 @@ def test_scheduled_suite_checks_the_published_commit_and_tree():
     assert "require-synchronized-checkout: ${{ github.event_name == 'schedule' }}" in lint
     for kind in ("commit", "tree"):
         assert f"checkout-{kind}-sha: ${{{{ github.event_name == 'schedule' && needs.follow-main.outputs.result-{kind}-sha || '' }}}}" in lint
+
+
+@pytest.mark.parametrize("expected", ["", "wrong", "resolved"])
+def test_nagoyaction_checkout_identity(monkeypatch, tmp_path, expected):
+    from runpy import run_path
+    from types import SimpleNamespace
+
+    checks = run_path(str(ROOT / "scripts/ci_checks.py"))
+    verify = checks["cmd_verify_checkouts"]
+    (tmp_path / ".test-deps/aoi/cycles").mkdir(parents=True)
+    monkeypatch.setitem(verify.__globals__, "run_command", lambda *a, **k: SimpleNamespace(stdout="resolved\n"))
+    monkeypatch.setitem(verify.__globals__, "check_source", lambda *a, **k: None)
+    args = dict(event_name="schedule", ref="refs/heads/main", aoi_sha="resolved", blueprobe_sha="resolved", nagoya_sha=expected)
+    if expected == "resolved":
+        assert verify(tmp_path, **args) == 0
+    else:
+        with pytest.raises(SystemExit):
+            verify(tmp_path, **args)
