@@ -68,16 +68,17 @@ def _require_head(repo_dir: Path, expected: str) -> None:
         raise SystemExit(1)
 
 
-def cmd_verify_checkouts(root: Path, *, event_name: str, ref: str, aoi_sha: str, blueprobe_sha: str) -> int:
+def cmd_verify_checkouts(root: Path, *, event_name: str, ref: str, aoi_sha: str, blueprobe_sha: str, nagoya_sha: str) -> int:
     """Verify NagoyAction, Aoi, and BlueProbe checkouts and record exact source SHA-256 receipts."""
     strict = _is_strict(event_name, ref)
     deps = root / ".test-deps"
     if not (deps / "aoi/cycles").is_dir():
         raise SystemExit("missing .test-deps/aoi/cycles")
+    _require_head(deps / "nagoyaction", nagoya_sha)
     check_source(deps / "nagoyaction", "nagoyalib/inbox.py", strict=strict)
     _require_head(deps / "aoi", aoi_sha)
     _require_head(deps / "blueprobe", blueprobe_sha)
-    _append_summary(f"## Source hashes\n- Aoi: {aoi_sha}\n- BlueProbe: {blueprobe_sha}\n")
+    _append_summary(f"## Source hashes\n- Aoi: {aoi_sha}\n- BlueProbe: {blueprobe_sha}\n- NagoyAction: {nagoya_sha}\n")
     check_source(deps / "blueprobe", "blueprobe.py", strict=strict)
     check_source(deps / "blueprobe", "probelib/npb_calendar.py", strict=strict)
     check_source(deps / "blueprobe", "probelib/npb_team_annual.py", strict=strict)
@@ -217,6 +218,7 @@ def main(argv: list[str] | None = None) -> int:
     vc.add_argument("--ref", default=os.environ.get("GITHUB_REF", ""), help="GitHub ref.")
     vc.add_argument("--aoi-sha", default=os.environ.get("AOI_SHA", ""), help="Expected Aoi commit SHA.")
     vc.add_argument("--blueprobe-sha", default=os.environ.get("BLUEPROBE_SHA", ""), help="Expected BlueProbe commit SHA.")
+    vc.add_argument("--nagoya-sha", default=os.environ.get("NAGOYA_SHA", ""), help="Expected NagoyAction commit SHA.")
 
     rt = sub.add_parser("run-tests", help="Run selected or full QueRyu pytest suite with JUnit output.")
     rt.add_argument("--python", required=True, help="Target Python version.")
@@ -228,7 +230,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("id-transfer-eval", help="Run the ID-transfer evaluation (Aoi / ONTO main) and publish summary.")
     args = parser.parse_args(argv)
     if args.command == "verify-checkouts":
-        return cmd_verify_checkouts(ROOT, event_name=args.event_name, ref=args.ref, aoi_sha=args.aoi_sha, blueprobe_sha=args.blueprobe_sha)
+        return cmd_verify_checkouts(ROOT, event_name=args.event_name, ref=args.ref, aoi_sha=args.aoi_sha, blueprobe_sha=args.blueprobe_sha, nagoya_sha=args.nagoya_sha)
     if args.command == "run-tests":
         return cmd_run_tests(ROOT, python_version=args.python,
                              run_all=args.run_all, selected_suites=args.selected_suites, junitxml=args.junitxml,
