@@ -69,15 +69,16 @@ jobs:
           suite_paths: '{"cache":["tests/test_queryu_cache.py"],"emoji":["emoji_names.json","tests/test_queryu_emoji.py"]}'
 
   resolve-vendor:
-    name: Resolve Aoi and BlueProbe
+    name: Resolve test dependencies
     # Independent of the change classification: it runs beside `changes`, so the test lane waits for one handoff.
     needs: [follow-main]
-    if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.follow-main.result == 'success') && (github.event_name != 'pull_request' && github.event.schedule != '30 0-6,8-23 * * *') }}
+    if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.follow-main.result == 'success') && github.event.schedule != '30 0-6,8-23 * * *' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       aoi_sha: ${{ steps.aoi.outputs.sha }}
       blueprobe_sha: ${{ steps.blueprobe.outputs.sha }}
+      nagoyaction_sha: ${{ steps.nagoyaction.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
@@ -106,9 +107,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 -S vendor/gh_identity.py repo-identity myon-bioinformatics/BlueProbe --expected-id 1418210841 --expected-branch main --head-only --github-output "$GITHUB_OUTPUT"
 
+      - name: Resolve NagoyAction main
+        id: nagoyaction
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -S vendor/gh_identity.py repo-identity myon-bioinformatics/NagoyAction --expected-id 1423491480 --expected-branch main --head-only --github-output "$GITHUB_OUTPUT"
+
   test:
     needs: [changes, resolve-vendor, follow-main]
-    if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.follow-main.result == 'success') && ((needs.changes.result == 'success' && (needs.changes.outputs.product_changed == 'true' || github.event_name == 'schedule') && (github.event_name == 'pull_request' || needs.resolve-vendor.result == 'success')) && github.event.schedule != '30 0-6,8-23 * * *') }}
+    if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.follow-main.result == 'success') && ((needs.changes.result == 'success' && (needs.changes.outputs.product_changed == 'true' || github.event_name == 'schedule') && needs.resolve-vendor.result == 'success') && github.event.schedule != '30 0-6,8-23 * * *') }}
     name: pytest (Python ${{ matrix.python }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -130,19 +137,6 @@ jobs:
         env:
           EXPECTED_TREE: ${{ needs.follow-main.outputs.result-tree-sha }}
         run: git diff --exit-code "$EXPECTED_TREE" 'HEAD^{tree}'
-      # PRs have a single test lane. Resolve both SHAs here to avoid a runner handoff.
-      - name: Resolve Aoi main for the PR
-        if: github.event_name == 'pull_request'
-        id: aoi
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 -S vendor/gh_identity.py repo-identity myon-bioinformatics/Aoi --expected-id 1402862784 --expected-branch main --head-only --github-output "$GITHUB_OUTPUT"
-      - name: Resolve BlueProbe main for the PR
-        if: github.event_name == 'pull_request'
-        id: blueprobe
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 -S vendor/gh_identity.py repo-identity myon-bioinformatics/BlueProbe --expected-id 1418210841 --expected-branch main --head-only --github-output "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "latest"
@@ -153,29 +147,30 @@ jobs:
           save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           prune-cache: true
       # サイクルデータ（cycles/）・blueprobe の fixture・nagoyaction/inbox は Aoi に残す。
-      # 依存の SHA は固定しない。deps が実行時に main を解決する。
+      # Both Python lanes consume the same resolved sibling commits.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: myon-bioinformatics/Aoi
-          ref: ${{ steps.aoi.outputs.sha || needs.resolve-vendor.outputs.aoi_sha }}
+          ref: ${{ needs.resolve-vendor.outputs.aoi_sha }}
           path: .test-deps/aoi
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: myon-bioinformatics/BlueProbe
-          ref: ${{ steps.blueprobe.outputs.sha || needs.resolve-vendor.outputs.blueprobe_sha }}
+          ref: ${{ needs.resolve-vendor.outputs.blueprobe_sha }}
           path: .test-deps/blueprobe
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: myon-bioinformatics/NagoyAction
-          ref: main
+          ref: ${{ needs.resolve-vendor.outputs.nagoyaction_sha }}
           path: .test-deps/nagoyaction
           persist-credentials: false
       - name: Verify resolved checkouts
         env:
-          AOI_SHA: ${{ steps.aoi.outputs.sha || needs.resolve-vendor.outputs.aoi_sha }}
-          BLUEPROBE_SHA: ${{ steps.blueprobe.outputs.sha || needs.resolve-vendor.outputs.blueprobe_sha }}
+          AOI_SHA: ${{ needs.resolve-vendor.outputs.aoi_sha }}
+          BLUEPROBE_SHA: ${{ needs.resolve-vendor.outputs.blueprobe_sha }}
+          NAGOYA_SHA: ${{ needs.resolve-vendor.outputs.nagoyaction_sha }}
         run: python3 -S scripts/ci_checks.py verify-checkouts
       - run: python -m compileall -q -x '\.test-deps' .
       - name: Run affected pytest targets or the full suite
