@@ -176,7 +176,7 @@ def test_shared_failure_handoff_declarations():
     assert "junit-follow-main-" not in job
     candidate = fleet.workflow_job(ROOT, "follow-main-failure-identity")
     for expected in (
-        "needs: [follow-main]",
+        "needs: [resolve-vendor, follow-main]",
         "if: ${{ !cancelled() && contains(needs.*.result, 'failure') }}",
         "producer-failed: ${{ contains(needs.*.result, 'failure') }}",
         "commit-sha: ${{ needs.follow-main.outputs.tested-commit-sha }}",
