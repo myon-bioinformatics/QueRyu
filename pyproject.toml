@@ -7,6 +7,11 @@ requires-python = ">=3.12"
 # queryulib/suggest.py だけが本物の numpy を使う（suggest グループ）。
 dependencies = []
 
+
+# Source-checkout entry points for OLNM; does not install or package this repository.
+[project.entry-points."olnm.checkout"]
+queryu = "queryu:main"
+
 [dependency-groups]
 # Opt-in cache/HTTP tests only; the default dev group keeps the NumPy oracle.
 cache-test = ["pytest>=9.1.1"]
