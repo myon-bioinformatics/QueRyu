@@ -125,7 +125,7 @@ This repository was split out from the [Aoi](https://github.com/myon-bioinformat
 
 ### Single-file entry (experimental)
 
-`queryu.py` is itself the complete stdlib-only acquisition cache and bundle CLI. Copy or download this exact source file; there is no generation step. It supports `--help` and the offline cache API without a checkout. To execute dataset commands, place `blueprobe.py` and the required source module alongside it; for example, `npb_calendar.py` (BlueProbe's `npb/`) is needed for `--source npb_calendar`. `share` and `post` are included; optional emoji naming lives only in `queryulib/emoji.py` and is unavailable in the isolated single-file copy. The default freeze-list path is beside the source file. A standalone copy does not install a uv tool or include source modules; update it by copying a reviewed source revision. The opt-in spell codec uses the checkout's locked `vendor/cacherecycle.py` and `vendor/cli_args.py`; ordinary cache and plain bundle operations need neither.
+`queryu.py` is itself the complete stdlib-only acquisition cache and bundle CLI. Copy or download this exact source file; there is no generation step. It supports `--help` and the offline cache API without a checkout. To execute dataset commands, place `blueprobe.py` and the required source package alongside it; for example, copy BlueProbe's `probelib/` for `--source probelib.npb_calendar`. The source must implement both `pages(scope)` and `parse(html, url)`; BlueProbe's parser-only `html_source` cannot enumerate acquisition pages. `share` and `post` are included; optional emoji naming lives only in `queryulib/emoji.py` and is unavailable in the isolated single-file copy. The default freeze-list path is beside the source file. A standalone copy does not install a uv tool or include source modules; update it by copying a reviewed source revision. The opt-in spell codec uses the checkout's locked `vendor/cacherecycle.py` and `vendor/cli_args.py`; ordinary cache and plain bundle operations need neither.
 
 ```bash
 python -S queryu.py --help
@@ -138,17 +138,24 @@ python -S queryu.py --source your_source --years 2024 \
   --cache ./cache --plan --offline
 ```
 
-Replace `your_source` with the name of an available source module. The command reports cache counts and missing pages; it does not fetch or create a dataset. Without BlueProbe the command exits 2 with a placement hint. Actual extraction and fetching need the corresponding source component and, when building a dataset, `--out`.
+Replace `your_source` with the qualified name of an available acquisition source module (e.g. `probelib.npb_calendar`). The command reports cache counts and missing pages; it does not fetch or create a dataset. Without BlueProbe the command exits 2 with a placement hint. Actual extraction and fetching need the corresponding source component and, when building a dataset, `--out`.
 
 Requires Python 3.12+ and [uv](https://docs.astral.sh/uv/). `queryu.py` has no runtime dependencies. `queryulib/suggest.py`'s SVD index (float/binary modes) uses NumPy from the locked `suggest` group (`uv sync --group suggest`); lexical mode and the CLI stay standard-library only.
-Extraction (`blueprobe`, `npb_calendar`, `npb_team_annual`) checks out [BlueProbe](https://github.com/myon-bioinformatics/BlueProbe) and passes it on `PYTHONPATH`. Aoi's `blueprobe/` is not used. QueRyu never looks for a sibling directory itself; inside Aoi, `python aoi.py queryu …` (or `import aoi`) puts Aoi's `blueprobe/` on the path.
+Extraction (`blueprobe`, `probelib.npb_calendar`, `probelib.npb_team_annual`) checks out [BlueProbe](https://github.com/myon-bioinformatics/BlueProbe) and passes it on `PYTHONPATH`. Aoi's `blueprobe/` is not used. QueRyu never looks for a sibling directory itself; inside Aoi, `python aoi.py queryu …` (or `import aoi`) puts Aoi's `blueprobe/` on the path.
 
 ```bash
 git clone https://github.com/myon-bioinformatics/QueRyu.git
 git clone https://github.com/myon-bioinformatics/BlueProbe.git
 cd QueRyu
 uv sync
-PYTHONPATH=../BlueProbe:../BlueProbe/npb uv run python queryu.py --help
+PYTHONPATH=../BlueProbe uv run python queryu.py --help
+```
+
+With OLNM, keep the same explicit BlueProbe dependency (no automatic sibling discovery).
+From the directory containing the trusted QueRyu and BlueProbe checkouts:
+
+```bash
+OLNM_CHECKOUTS="$PWD" PYTHONPATH="$PWD/BlueProbe" olnm queryu --source probelib.npb_calendar --years 2024 --cache ./cache --plan --offline
 ```
 
 The main arguments of `queryu.py` are `--source`, `--years`, `--cache`, `--out`, `--wait`, `--offline`, `--plan`, and `--freeze`.
@@ -218,7 +225,7 @@ key, url, group, status, file, sha256, bytes, fetched_at, last_modified, etag, c
 Because it contains raw observations, `data/` is not committed to git.
 
 ```bash
-PYTHONPATH=../BlueProbe:../BlueProbe/npb uv run python queryu.py --source npb_calendar --years 2012-2025 \
+PYTHONPATH=../BlueProbe uv run python queryu.py --source probelib.npb_calendar --years 2012-2025 \
   --cache data/raw/npb_calendar --out data/observations/npb_calendar/games.jsonl [--offline]
 ```
 
@@ -356,7 +363,7 @@ Cycle data (`cycles/`), blueprobe fixtures, and `nagoyaction/inbox` stay in Aoi.
 ```sh
 git clone https://github.com/myon-bioinformatics/Aoi.git ../Aoi
 git clone https://github.com/myon-bioinformatics/BlueProbe.git ../BlueProbe
-AOI_ROOT=../Aoi PYTHONPATH=../BlueProbe:../BlueProbe/npb uv run --locked pytest -q
+AOI_ROOT=../Aoi PYTHONPATH=../BlueProbe uv run --locked pytest -q
 ```
 
 CI runs the suite on Python 3.12 and 3.15. PRs limited to
@@ -440,7 +447,7 @@ The following describes the sources used in Aoi's research cycle (Chunichi and N
 
 ## Additional fetching of annual team stats
 
-`--source npb_team_annual --years 2013-2026` fetches both leagues' per-year team tables.
+`--source probelib.npb_team_annual --years 2013-2026` fetches both leagues' per-year team tables.
 For 2005 onward it also fetches all listed columns of detailed win-loss, batting, pitching, and fielding, kept separate from the per-year summary tables.
 The main target and pass criteria are 2013–2026. Years before 2013 are optional reference material, kept apart from regular data.
 Verification and copying of the annual cache's main target is NPB-specific, so it moved to Aoi's `annual_scope.py`.
@@ -451,8 +458,8 @@ Range, verification, and re-runs are in [c001's fetch and synthetic verification
 
 `pattern_postprocess` keeps BlueProbe's generic auto-detection unchanged. Explicit
 `npb_calendar` / `npb_linescore` keys use the optional `npb_patterns` research
-module when absent from the generic BlueProbe API. Put BlueProbe's `npb/` alongside
-its root on `PYTHONPATH` (or use Aoi's launcher). This does not register NPB patterns
+module (`probelib.npb_patterns`) when absent from the generic BlueProbe API. Put
+BlueProbe's root on `PYTHONPATH` (or use Aoi's launcher). This does not register NPB patterns
 globally. Key-only and key-plus-HTML inputs retain metadata-only selection; they do
 not claim a matching DOM node. Older BlueProbe versions with these keys built in
 continue to work without the optional module.

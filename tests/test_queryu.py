@@ -420,7 +420,12 @@ def test_single_file_missing_blueprobe_is_explained(tmp_path):
     assert "Traceback" not in result.stderr
 
 
-def test_single_file_offline_plan_with_blueprobe(tmp_path):
+@pytest.mark.parametrize(("source_name", "expected_rc", "expected"), [
+    ("probelib.npb_calendar", 0, "オフラインで不足するページ: 9"),
+    ("html_source", 2, "pages(scope) と parse(html, url)"),
+    ("npb_calendar", 2, "取得元モジュールが見つかりません"),
+])
+def test_single_file_offline_plan_with_blueprobe(tmp_path, source_name, expected_rc, expected):
     import blueprobe
     from probelib import npb_calendar
     output = tmp_path / "queryu.py"
@@ -429,8 +434,10 @@ def test_single_file_offline_plan_with_blueprobe(tmp_path):
     source = Path(blueprobe.__file__)
     shutil.copy2(source, tmp_path / source.name)
     shutil.copytree(source.parent / "probelib", tmp_path / "probelib")
-    result = subprocess.run([sys.executable, "-I", str(output), "--source", "probelib.npb_calendar", "--years", "2024",
+    result = subprocess.run([sys.executable, "-I", str(output), "--source", source_name, "--years", "2024",
                              "--cache", str(tmp_path / "cache"), "--plan", "--offline"], cwd=tmp_path,
                             capture_output=True, text=True)
-    assert result.returncode == 0, result.stderr
-    assert "オフラインで不足するページ: 9" in result.stdout
+    assert result.returncode == expected_rc, result.stderr
+    assert expected in (result.stdout if expected_rc == 0 else result.stderr)
+    assert "Traceback" not in result.stderr
+    assert not (tmp_path / "cache").exists()
