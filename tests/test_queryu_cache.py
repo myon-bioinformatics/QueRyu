@@ -634,6 +634,25 @@ def test_verify_cache_clean_and_corrupted(tmp_path, capsys):
     res = cs.verify_cache(cache)
     assert res["total"] == 4 and res["verified"] == 4 and res["corrupted"] == 0 and res["errors"] == []
 
+
+    # The same immutable body can occur repeatedly in the acquisition history.
+    # Identical receipt fields share the verification; no other record does.
+    history = CoreCache(tmp_path / "history")
+    one = history.put("one", "https://example.test/one", "history", 200, b"x", {})
+    repeat = [one, {**one, "key": "again"}, {**one, "key": "third"},
+              {**one, "key": "wrong-size", "bytes": True},
+              {**one, "key": "wrong-digest", "sha256": "0" * 64}]
+    with patch.object(history, "body_bytes", wraps=history.body_bytes) as read:
+        checked = cs.verify_cache(history, repeat)
+    assert read.call_count == 3
+    assert (checked["total"], checked["verified"], checked["corrupted"]) == (5, 3, 2)
+    assert [row["key"] for row in checked["errors"]] == ["wrong-size", "wrong-digest"]
+    # A later call sees disk corruption rather than any prior successful read.
+    (history.root / one["file"]).write_bytes(b"corrupt_gzip")
+    corrupted_repeat = cs.verify_cache(history, repeat[:3])
+    assert corrupted_repeat["corrupted"] == 3
+    assert [row["key"] for row in corrupted_repeat["errors"]] == ["one", "again", "third"]
+
     # Test CLI verify clean
     assert cs.main(["--cache", str(cache.root), "verify"]) == 0
     cli_out = json.loads(capsys.readouterr().out)
