@@ -352,3 +352,21 @@ def test_daily_candidate_rejects_missing_or_noncommit_dependencies(tmp_path, pin
         run_tests(tmp_path, python_version="3.15", run_all="true", selected_suites="[]",
                   junitxml="report.xml", deps_dir="deps", dependency_shas=pins)
     assert not (tmp_path / "deps").exists()
+
+
+def test_historical_cache_environment_receipt_is_frozen():
+    """Protect the original historical measurement after consolidating its JSON."""
+    import hashlib
+
+    assert not (ROOT / "docs/nano-cache-measurement.json").exists()
+    doc = (ROOT / "docs/nano-cache-tests.md").read_text(encoding="utf-8")
+    marker = "## Historical measurement receipt\n"
+    assert doc.count(marker) == 1
+    _, _, rest = doc.partition(marker)
+    _, opening, rest = rest.partition("\n~~~toon\n")
+    evidence, closing, _ = rest.partition("\n~~~\n")
+    assert opening and closing
+    assert hashlib.sha256(evidence.encode("utf-8")).hexdigest() == (
+        "d5f7ff892d34376afd01ea3db054ca4f3a6442872c70b7ff19d37f3a30f7b228"
+    )
+
