@@ -29,6 +29,11 @@ SOURCES = {  # destination -> (repository, source)
     "vendor/gh_identity-LICENSE": ("myon-bioinformatics/gh_identity", "LICENSE"),
     "vendor/cacherecycle.py": ("myon-bioinformatics/CaChereCyCle", "cccc.py"),
     "vendor/CaChereCyCle-LICENSE": ("myon-bioinformatics/CaChereCyCle", "LICENSE"),
+    "vendor/json_structure.py": ("myon-bioinformatics/Ironmate", "ironlib/json_structure.py"),  # 📜 JSON or TOON
+    "vendor/Ironmate-LICENSE": ("myon-bioinformatics/Ironmate", "LICENSE"),
+    **{f"vendor/toon_format/{name}": ("toon-format/toon-python", f"src/toon_format/{name}")
+       for name in ("__init__.py", "_api.py", "_decoder.py", "_encoder.py", "_errors.py", "_text.py")},
+    "vendor/toon_format/LICENSE": ("toon-format/toon-python", "LICENSE"),
 }
 
 

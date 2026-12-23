@@ -70,6 +70,12 @@ class Queries(unittest.TestCase):
                         python_options=("-S",), cwd=ROOT, stdin=raw)
         self.assertEqual(write.returncode, 0, write.stderr)
         self.assertEqual(len(json.loads(write.stdout)["params"]["rows"]), 1)
+        # 📜 TOON rows in, TOON plan out: the same plan as JSON
+        from queryu import dump_json_or_toon, read_json_or_toon
+        toon = run_cli(script, "graph-query", "write", "s", "--rows", "-", "--format", "toon",
+                       python_options=("-S",), cwd=ROOT, stdin=dump_json_or_toon(json.loads(raw), "toon"))
+        self.assertEqual(toon.returncode, 0, toon.stderr)
+        self.assertEqual(read_json_or_toon(toon.stdout), json.loads(write.stdout))
 
 
 if __name__ == "__main__":

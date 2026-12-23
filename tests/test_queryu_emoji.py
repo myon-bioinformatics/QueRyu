@@ -155,7 +155,8 @@ def test_decoded_icon_registry_registration_is_scope_independent_and_offline(tmp
     assert table["names"] == {HOUSE: "house", MAP.removesuffix("\ufe0f"): "world map"}
     assert table["sources"][0]["sha256"]
     before = names.read_bytes()
-    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(registry, ensure_ascii=False)))
+    from queryu import dump_json_or_toon
+    monkeypatch.setattr(sys, "stdin", io.StringIO(dump_json_or_toon(registry, "toon")))  # 📜 the same registry as TOON
     assert emoji_data.main(args) == 0
     assert "+0 kept 2 unknown 1 total 2" in capsys.readouterr().out
     assert names.read_bytes() == before
@@ -201,7 +202,7 @@ def test_specialists_are_routed_from_single_public_entry():
         assert "usage:" in result.stdout
         collapsed = " ".join(result.stdout.split())
         if command == "ask":
-            assert "名前 → コードの JSON。省略時は名前を読まない" in collapsed
+            assert "名前 → コードの JSON・📜 TOON。省略時は名前を読まない" in collapsed
             assert "球団名" not in collapsed
         if command == "graph-query":
             assert "without contacting a database" in collapsed

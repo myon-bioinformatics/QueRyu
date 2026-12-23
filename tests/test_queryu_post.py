@@ -179,6 +179,27 @@ def test_cli_invalid_json_does_not_succeed(tmp_path):
     assert exc.value.code == 2
 
 
+def test_cli_reads_and_writes_toon(tmp_path, capsys):
+    """📜 A TOON input gives the same result as its JSON spelling; --format toon writes it back as TOON."""
+    import random
+    from queryu import dump_json_or_toon, read_json_or_toon
+    rng = random.Random()
+    values = [f"{rng.randint(1, 999)}e-{rng.randint(1, 12)}" for _ in range(rng.randint(3, 7))]
+    payload = {"text": values, "tables": [[["値"], *[[v] for v in values]]]}
+    (tmp_path / "in.json").write_text(json.dumps(payload), encoding="utf-8")
+    (tmp_path / "in.toon").write_text(dump_json_or_toon(payload, "toon"), encoding="utf-8")
+    assert main(["--input", str(tmp_path / "in.json"), "--sort", "numeric"]) == 0
+    expected = json.loads(capsys.readouterr().out)
+    assert expected["text"] == sorted(values, key=float)
+    assert main(["--input", str(tmp_path / "in.toon"), "--sort", "numeric", "--format", "toon"]) == 0
+    written = capsys.readouterr().out
+    assert not written.lstrip().startswith("{") and read_json_or_toon(written) == expected
+    (tmp_path / "bad.toon").write_text("text[2]: a", encoding="utf-8")  # declared 2, gave 1
+    with pytest.raises(SystemExit) as exc:
+        main(["--input", str(tmp_path / "bad.toon")])
+    assert exc.value.code == 2
+
+
 def test_cli_numeric_failure_is_nonzero(tmp_path, capsys):
     path = tmp_path / "in.json"
     path.write_text(json.dumps({"text": ["得点"]}), encoding="utf-8")

@@ -198,7 +198,13 @@ def test_query_json_can_come_from_stdin(tmp_path, capsys, monkeypatch):
     _write(results, [_prop("P1", "得失点差がプラスなら上位")])
     monkeypatch.setattr("sys.stdin", _Queue(json.dumps({"target": "P1"})))
     assert main(["--query", "-", "--results", str(results), "--json"]) == 0
-    assert json.loads(capsys.readouterr().out)["query"]["target"] == "P1"
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["query"]["target"] == "P1"
+    # 📜 the Query may be TOON, and the answer may be written as TOON
+    from queryu import read_json_or_toon
+    monkeypatch.setattr("sys.stdin", _Queue("target: P1\n"))
+    assert main(["--query", "-", "--results", str(results), "--format", "toon"]) == 0
+    assert read_json_or_toon(capsys.readouterr().out) == {**answer, "raw_text": "target: P1\n"}
 
 
 def test_missing_sets_with_unread_text_never_suggests_propositions(tmp_path, capsys):

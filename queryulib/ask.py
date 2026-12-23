@@ -14,6 +14,8 @@ from __future__ import annotations
 import argparse, hashlib, json, math, re, sys, unicodedata
 from dataclasses import asdict, dataclass, field; from pathlib import Path
 
+from queryu import dump_json_or_toon, read_json_or_toon  # 📜 JSON or TOON in and out
+
 FORMS = {"original": "元の命題", "contrapositive": "対偶", "converse": "逆", "inverse": "裏"}
 RATE_FORMS = {"original": "元", "contrapositive": "対偶", "converse": "逆", "inverse": "裏"}
 ASKS = {
@@ -198,8 +200,8 @@ def set_teams(teams: dict[str, str]) -> None:
 
 
 def load_teams(path: Path) -> dict[str, str]:
-    """Read a team-name table from a JSON object file (name → code)."""
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    """Read a team-name table from a JSON or TOON object file (name → code)."""
+    data = read_json_or_toon(Path(path).read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         raise ValueError(f"球団表は JSON のオブジェクト: {path}")
     return data
@@ -510,13 +512,13 @@ def main(argv=None) -> int:
     ap.add_argument("--results", type=Path, default=None, help="判定済みの結果のフォルダ（--schema 以外では必須）")
     ap.add_argument("--cycle-dir", type=Path, default=None,
                     help="ask.toml を読むフォルダ。省略時は結果フォルダの親")
-    ap.add_argument("--teams", type=Path, default=None, help="名前 → コードの JSON。省略時は名前を読まない")
+    ap.add_argument("--teams", type=Path, default=None, help="名前 → コードの JSON・📜 TOON。省略時は名前を読まない")
     ap.add_argument("--suggest-threshold", type=float, default=None,
                     help="候補の類似度。省略時は ask.toml。未設定なら候補は確定しない")
-    ap.add_argument("--query", help="読み取りを飛ばし、Query を JSON で直接渡す（llama.cpp・MCP が選んだもの）。"
+    ap.add_argument("--query", help="読み取りを飛ばし、Query を JSON・📜 TOON で直接渡す（llama.cpp・MCP が選んだもの）。"
                     "- なら標準入力から読む（引用符は要らない）")
     ap.add_argument("--schema", action="store_true", help="Query の JSON Schema を出す")
-    ap.add_argument("--format", choices=("text", "json"), default="text", help="📤 出力の形式（既定: text）")
+    ap.add_argument("--format", choices=("text", "json", "toon"), default="text", help="📤 出力の形式（既定: text・📜 toon）")
     ap.add_argument("--json", action="store_const", const="json", dest="format", help="--format json の短い書き方。答えを JSON で出す")
     ap.add_argument("--log", type=Path, help="問いと読み取りを1行ずつ足す（JSONL）。同じ Query なら答えは同じ")
     args = ap.parse_intermixed_args(argv)  # 語と --オプションが混ざっていてよい
@@ -537,7 +539,7 @@ def main(argv=None) -> int:
     if args.query:
         text = sys.stdin.read() if args.query == "-" else args.query
         try:
-            q = validate_query(json.loads(text))
+            q = validate_query(read_json_or_toon(text))
         except (ValueError, TypeError) as e:
             print(f"Query の値が型の外: {e}", file=sys.stderr)
             return 2
@@ -566,6 +568,6 @@ def _answer(text: str, parsed, results: Path, threshold, args, *, stream: bool =
                                  **parsed.metadata()}, ensure_ascii=False) + "\n")
     payload = {"query": asdict(q), "unread": unread, **parsed.metadata(), **res,
                "suggestions": hinted["candidates"], "suggestion_status": hinted["status"]}
-    print(json.dumps(payload, ensure_ascii=False, indent=None if stream else 2) if args.format == "json"
-          else render(text, q, unread, res, hinted["line"]), flush=stream)
+    print(render(text, q, unread, res, hinted["line"]) if args.format == "text"
+          else dump_json_or_toon(payload, args.format, indent=None if stream else 2), flush=stream)
     return 1 if res.get("error") else 0

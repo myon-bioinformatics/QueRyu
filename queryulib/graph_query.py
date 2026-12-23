@@ -98,16 +98,18 @@ def main(argv=None):
                     "Graph transformations belong to ONTO.")
     parser.add_argument("action", choices=("read", "write"))
     parser.add_argument("scope")
-    parser.add_argument("--rows", type=Path, help="JSON array for write; - for stdin")
+    parser.add_argument("--rows", type=Path, help="JSON or 📜 TOON array for write; - for stdin")
+    parser.add_argument("--format", choices=("json", "toon"), default="json", help="📤 plan as json · 📜 toon")
     args = parser.parse_args(argv)
+    from queryu import dump_json_or_toon, read_json_or_toon  # QueRyu's checkout root, as the ``python queryu.py`` route
     if args.action == "read" and args.rows is not None:
         parser.error("--rows applies only to write")
     if args.action == "write" and args.rows is None:
         parser.error("--rows is required for write")
     try:
-        rows = (json.load(sys.stdin) if args.rows == Path("-") else json.loads(args.rows.read_text(encoding="utf-8"))) if args.rows else None
+        rows = read_json_or_toon(sys.stdin.read() if args.rows == Path("-") else args.rows.read_text(encoding="utf-8")) if args.rows else None
         statement, params = cypher(args.scope, rows=rows)
-    except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError, TypeError) as exc:
         parser.error(str(exc))
-    print(json.dumps({"language": "opencypher", "command": statement, "params": params}, ensure_ascii=False))
+    print(dump_json_or_toon({"language": "opencypher", "command": statement, "params": params}, args.format))
     return 0

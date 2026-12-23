@@ -29,6 +29,13 @@ assert queryu.share.import_bundle(other, Path('share.tar'))['added'] == 1
 assert other.body_bytes(queryu.share.query(other)[0]) == b'original'
 assert receipt['sha256'] == hashlib.sha256(Path('share.tar').read_bytes()).hexdigest()
 assert 'queryu_cacherecycle' not in sys.modules
+assert queryu.read_json_or_toon('{"a": [1]}') == {'a': [1]}  # JSON stays stdlib in a lone copy
+try:
+    queryu.read_json_or_toon('a: 1')
+except ValueError:
+    pass
+else:
+    raise AssertionError('TOON needs the vendored Ironmate reader')
 (cache.root / row['file']).write_bytes(b'corrupted')
 try:
     cache.body_bytes(row)

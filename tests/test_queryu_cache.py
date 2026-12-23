@@ -627,6 +627,14 @@ def test_cli_query_export_import(tmp_path, capsys):
     assert json.loads(capsys.readouterr().out)["entries"] == 3
     assert cs.main(["--cache", str(tmp_path / "copy"), "import", str(out)]) == 0
     assert json.loads(capsys.readouterr().out)["added"] == 3
+    # 📜 the same rows and receipts as TOON
+    from queryu import read_json_or_toon
+    assert cs.main(["--cache", str(cache.root), "query", "--history"]) == 0
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert cs.main(["--cache", str(cache.root), "--format", "toon", "query", "--history"]) == 0
+    assert read_json_or_toon(capsys.readouterr().out) == rows
+    assert cs.main(["--cache", str(cache.root), "--format", "toon", "verify"]) == 0
+    assert read_json_or_toon(capsys.readouterr().out)["verified"] == 4
 
 
 def test_verify_cache_clean_and_corrupted(tmp_path, capsys):

@@ -12,6 +12,8 @@ from __future__ import annotations
 import argparse, json, re, sys, unicodedata
 from pathlib import Path
 
+from queryu import dump_json_or_toon  # 📜 JSON or TOON out
+
 
 try:  # Only the SVD index (float/binary modes) needs numpy; lexical mode and the CLI stay stdlib-only.
     import numpy as np
@@ -270,6 +272,7 @@ def main(argv=None) -> int:
     ap.add_argument("--mode", choices=("float", "binary", "lexical"), default="float")
     ap.add_argument("--dim", type=int, default=128)
     ap.add_argument("--top", type=int, default=5)
+    ap.add_argument("--format", choices=("json", "toon"), default="json", help="📤 json · 📜 toon")
     args = ap.parse_args(argv)
     results = args.results
     try:
@@ -278,5 +281,5 @@ def main(argv=None) -> int:
     except (FileNotFoundError, ValueError) as e:
         print(str(e), file=sys.stderr)
         return 1
-    print(json.dumps(got, ensure_ascii=False, indent=2))
+    print(dump_json_or_toon(got, args.format, indent=2))
     return 0

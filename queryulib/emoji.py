@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from queryu import _Cache, load_vendored
+from queryu import _Cache, load_vendored, read_json_or_toon
 
 XPROBE = load_vendored("queryu_xprobe", "vendor/xprobe.py")   # owns the emoji grammar and identity form
 
@@ -193,15 +193,15 @@ def icon_identities(data: dict) -> tuple[list[str], list[str]]:
 
 
 def _emoji_identities_from(path: Path) -> tuple[list[str], list[str]]:
-    """Read a JSON inventory, emoji list or decoded icon registry; '-' reads stdin."""
-    data = json.loads(sys.stdin.read() if path == Path("-") else path.read_text(encoding="utf-8"))
+    """Read a JSON or TOON inventory, emoji list or icon registry; '-' reads stdin."""
+    data = read_json_or_toon(sys.stdin.read() if path == Path("-") else path.read_text(encoding="utf-8"))
     if isinstance(data, dict) and data.get("schema") == "xprobe.emoji-inventory.v1":
         return [row["identity"] for row in data["emoji"]], []
     if isinstance(data, list) and all(isinstance(x, str) for x in data):
         return data, []
     if isinstance(data, dict) and "icons" in data:
         return icon_identities(data)
-    raise ValueError(f"{path}: expected an xprobe emoji inventory, a JSON list or decoded icons")
+    raise ValueError(f"{path}: expected an xprobe emoji inventory, a list or icons")
 
 
 def main(argv=None) -> int:
@@ -210,7 +210,7 @@ def main(argv=None) -> int:
     ap.add_argument("--package", default="@".join(EMOJI_DEFAULT_PACKAGE), help="NAME@x.y.z (default: %(default)s)")
     ap.add_argument("--offline", action="store_true", help="use only the cache; never touch the network")
     ap.add_argument("--names", type=Path, help="accumulated table (queryu.emoji-names/1) to read and grow")
-    ap.add_argument("--use", type=Path, help="add emoji from xprobe inventory, JSON list or decoded TOON icons (JSON; - reads stdin)")
+    ap.add_argument("--use", type=Path, help="add emoji from xprobe inventory, list or icons (JSON or 📜 TOON; - reads stdin)")
     ap.add_argument("--all", action="store_true", help="add every emoji in the package to --names")
     ap.add_argument("--lookup", metavar="TEXT", help="print a name for each emoji in TEXT")
     args = ap.parse_args(argv)
