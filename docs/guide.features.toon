@@ -1,0 +1,16 @@
+[5]:
+  - source: queryu.py
+    cli[8]:
+      - [0]:
+      - [1]: share
+      - [1]: emoji
+      - [1]: post
+      - [1]: blob
+      - [1]: ask
+      - [1]: suggest
+      - [1]: graph-query
+    namespaces: true
+  - source: queryulib/ask.py
+  - source: queryulib/suggest.py
+  - source: queryulib/bank.py
+  - source: queryu.py
