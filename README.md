@@ -176,7 +176,7 @@ mkfifo q && python queryu.py ask --results out --format json < q &   # then: ech
 |---|---|
 | `queryu.py` | The main entry point (stdlib only). `Cache` (storage and provenance), `PoliteFetcher` (low-load fetching), `build()` (observation datasets), and the tools 🗃️ `share` · 📦 `blob` · 🧹 `post` (`python queryu.py <tool> …`, `queryu.<tool>.…()` from Python; its `sort_table` / `filter_table` / `arrange_table` · `arrange_text` · `repeat_text` sort, filter, put named rows in an asked order and open `( … )*N` repeats, e.g. a song's parts in playing order). `ask`, `suggest`, `graph-query` and `emoji` delegate lazily to specialists in a full checkout; this is the sole CLI entry |
 | `queryulib/` | Sub-feature modules: `graph_query.py` (Cypher / SPARQL), `ask.py` (queries), `suggest.py` (proposition ID candidates for confirmation), `bank.py` (list of registered questions), `emoji.py` (optional CLDR/npm Unicode names) |
-| `frozen_seasons.json` | Manual freeze list of seasons that are not rechecked |
+| `frozen_seasons.toon` | 📜 Manual freeze list of seasons that are not rechecked (TOON; `--frozen` also reads JSON) |
 | `docs/ask.md` | Query spec |
 | `tests/` | pytest, one file per purpose: `test_queryu.py` (📥 fetch, `--plan`, freeze, single file) · `test_queryu_cache.py` (🗃️ cache, `share`, urllib) · `test_queryu_ask.py` (`queryulib/ask.py`, `suggest.py`) · `test_queryu_emoji.py` (😀) · `test_queryu_post.py` (🧹) · `test_fleet.py` (🌐 shared checks through `vendor/fleet_check.py`: 🔒 lock, 📌 parent pins, ⏱️ benchmark guard, 🧾 CI receipts) · layout guards |
 
@@ -184,7 +184,7 @@ mkfifo q && python queryu.py ask --results out --format json < q &   # then: ech
 
 - Pages already fetched are not refetched. For this year onward, years not on the freeze list are checked for updates. A conditional GET is used if a saved `Last-Modified` / `ETag` exists, otherwise an unconditional GET
 - For calendar pages whose key is `year_month`, months after the run date are not fetched. Non-month keys such as `year_league` are used as-is
-- To remove a season from rechecking, add it to `frozen_seasons.json` with `--freeze YEAR`. The year is an integer from 1900 to 2100. Invalid input or a missing `--out` does not rewrite the freeze list. Finished years are not added by guessing from the date
+- To remove a season from rechecking, add it to `frozen_seasons.toon` with `--freeze YEAR`. The year is an integer from 1900 to 2100. Invalid input or a missing `--out` does not rewrite the freeze list. Finished years are not added by guessing from the date
 - Nonexistent pages (404) are also recorded as "empty". In years subject to rechecking, 404s are rechecked too; frozen years are not refetched
 - Serial, with a default 3-second interval. `--wait` is a finite number of seconds, 0 or more. 5xx responses are not saved
 - `--offline` never goes to the network (it stops at pages not in the cache)
@@ -201,7 +201,7 @@ mkfifo q && python queryu.py ask --results out --format json < q &   # then: ech
 | 未来の月（取得しない） (future month, not fetched) | A `year_month` key for a month after the run date |
 | オフラインで不足するページ (pages missing offline) | With `--offline --plan`, the number of pages without provenance |
 
-The freeze list starts empty (`queryu/frozen_seasons.json`).
+The freeze list starts empty (`queryu/frozen_seasons.toon`).
 
 ### Interpretation (waiting time)
 

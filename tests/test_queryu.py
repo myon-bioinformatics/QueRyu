@@ -295,9 +295,16 @@ def test_save_frozen_rejects_invalid_values_before_writing(tmp_path, year):
 
 
 def test_save_frozen_accepts_both_contract_endpoints(tmp_path):
-    path = tmp_path / "frozen.json"
-    save_frozen(path, {1900, 2100})
-    assert load_frozen(path) == {1900, 2100}
+    for name, written in (("frozen.json", '"seasons"'), ("frozen.toon", "seasons[2]: 1900,2100")):  # 📜 TOON by suffix
+        path = tmp_path / name
+        save_frozen(path, {1900, 2100})
+        assert written in path.read_text(encoding="utf-8")
+        assert load_frozen(path) == {1900, 2100}
+
+
+def test_bundled_freeze_list_is_toon():
+    from queryu import DEFAULT_FROZEN
+    assert DEFAULT_FROZEN.suffix == ".toon" and load_frozen(DEFAULT_FROZEN) == set()
 
 
 def test_missing_output_does_not_persist_freeze(tmp_path):
@@ -404,8 +411,8 @@ def test_single_file_help_and_cache_in_isolation(tmp_path):
     collapsed = " ".join(result.stdout.split())
     assert "package.module" in collapsed
     assert "probelib.npb_calendar" not in collapsed
-    assert "queryu.py と同じ場所の frozen_seasons.json" in collapsed
-    assert "queryu/frozen_seasons.json" not in collapsed
+    assert "queryu.py と同じ場所の frozen_seasons.toon" in collapsed
+    assert "queryu/frozen_seasons.toon" not in collapsed
     spec = importlib.util.spec_from_file_location("single_queryu", output)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
