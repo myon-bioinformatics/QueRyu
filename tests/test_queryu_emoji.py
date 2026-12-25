@@ -85,25 +85,26 @@ def test_records_and_names_with_components():
 
 
 def test_accumulate_only_grows_and_stays_sorted(tmp_path):
-    path = tmp_path / "names.json"
+    path = tmp_path / "names.toon"
     records = emoji_data.emoji_records(tarball())
     source = {"package": "p", "version": "1.0.0"}
     first = emoji_data.accumulate(path, [MAP, "\U0001F44D\U0001F3FB", "\U0001F47B"], records, source)
     assert first["added"] == ["\U0001F44D\U0001F3FB", "\U0001F5FA"] and first["unknown"] == ["\U0001F47B"]
-    table = json.loads(path.read_text(encoding="utf-8"))
+    table = emoji_data.load_names(path)  # 📜 TOON written by dump_toon, read back by parse_toon
     assert table["names"] == {"\U0001F44D\U0001F3FB": "thumbs up: light skin tone", "\U0001F5FA": "world map"}
     assert table["sources"] == [source]
     table["names"]["\U0001F5FA"] = "hand-reviewed name"  # a reviewed entry is kept, never overwritten
-    path.write_text(json.dumps(table, ensure_ascii=False), encoding="utf-8")
+    path.write_text(path.read_text(encoding="utf-8").replace(": world map", ": hand-reviewed name"), encoding="utf-8")
     second = emoji_data.accumulate(path, [MAP, HOUSE], {}, source)
     assert second["kept"] == ["\U0001F5FA"] and second["unknown"] == [HOUSE] and second["added"] == []
     third = emoji_data.accumulate(path, [HOUSE], records, {"package": "p", "version": "1.1.0"})
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = emoji_data.load_names(path)
     assert third["added"] == [HOUSE] and data["names"]["\U0001F5FA"] == "hand-reviewed name"
     assert list(data["names"]) == sorted(data["names"]) and len(data["sources"]) == 2
-    (tmp_path / "bad.json").write_text('{"schema": "other"}', encoding="utf-8")
-    with pytest.raises(ValueError):
-        emoji_data.load_names(tmp_path / "bad.json")
+    for bad in ("schema: other\n", "[1]: x\n"):
+        (tmp_path / "bad.toon").write_text(bad, encoding="utf-8")
+        with pytest.raises(ValueError):
+            emoji_data.load_names(tmp_path / "bad.toon")
 
 
 def test_cli_offline_accumulate_and_lookup(tmp_path, capsys):
@@ -112,7 +113,7 @@ def test_cli_offline_accumulate_and_lookup(tmp_path, capsys):
     inventory = tmp_path / "inventory.json"
     inventory.write_text(json.dumps({"schema": "xprobe.emoji-inventory.v1",
                                      "emoji": [{"identity": "\U0001F5FA"}, {"identity": HOUSE}]}), encoding="utf-8")
-    names = tmp_path / "names.json"
+    names = tmp_path / "names.toon"
     common = ["--cache", str(cache), "--package", "p@1.0.0", "--offline"]
     assert emoji_data.main(common + ["--names", str(names), "--use", str(inventory)]) == 0
     assert "+2 kept 0 unknown 0 total 2" in capsys.readouterr().out
@@ -144,7 +145,7 @@ def test_decoded_icon_registry_registration_is_scope_independent_and_offline(tmp
     assert skipped == ["world.more", "world.face", "world.art"]
     cache = tmp_path / "cache"
     emoji_data.npm_tarball(Cache(cache), "p", "1.0.0", opener=Registry(tarball()))
-    names = tmp_path / "names.json"
+    names = tmp_path / "names.toon"
     args = ["--cache", str(cache), "--package", "p@1.0.0", "--offline", "--names", str(names), "--use", "-"]
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(registry, ensure_ascii=False)))
     assert emoji_data.main(args) == 0
@@ -172,7 +173,7 @@ def test_decoded_icon_registry_refuses_invalid_concepts(data):
 
 
 def test_committed_table_is_valid_and_sourced():
-    table = emoji_data.load_names(ROOT / "emoji_names.json")
+    table = emoji_data.load_names(ROOT / "emoji_names.toon")
     assert table["names"] and all("\ufe0f" not in key for key in table["names"])
     assert table["sources"][0]["package"] == "unicode-emoji-json" and len(table["sources"][0]["sha256"]) == 64
     assert table["names"]["\U0001F5FA"] == "world map"
@@ -224,7 +225,7 @@ def test_specialists_are_routed_from_single_public_entry():
                             "import sys; sys.path.insert(0, '.'); from queryulib import suggest; suggest.Index([('P1', 'x')])"],
                            cwd=ROOT, capture_output=True, text=True, timeout=15)
     assert index.returncode != 0 and "uv sync --group suggest" in index.stderr
-    lookup = run_cli(ROOT / "queryu.py", "emoji", "--names", ROOT / "emoji_names.json",
+    lookup = run_cli(ROOT / "queryu.py", "emoji", "--names", ROOT / "emoji_names.toon",
                      "--lookup", MAP, cwd=ROOT, python_options=("-S",), timeout=15)
     assert lookup.returncode == 0, lookup.stderr
     assert "world map" in lookup.stdout

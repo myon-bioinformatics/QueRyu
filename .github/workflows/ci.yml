@@ -39,7 +39,7 @@ jobs:
         with:
           candidate-versions: "3.12"
           case: >-
-            {"script":"queryu.py","args":["emoji","--names","emoji_names.json","--lookup","🔥"]}
+            {"script":"queryu.py","args":["emoji","--names","emoji_names.toon","--lookup","🔥"]}
       - name: Compare offline cache snapshots against Python 3.15
         uses: myon-bioinformatics/myon-bioinformatics/.github/actions/compare-python-results@main
         with:
@@ -66,7 +66,7 @@ jobs:
       - id: classify
         uses: myon-bioinformatics/myon-bioinformatics/.github/actions/classify-changes@main
         with:
-          suite_paths: '{"cache":["tests/test_queryu_cache.py"],"emoji":["emoji_names.json","tests/test_queryu_emoji.py"]}'
+          suite_paths: '{"cache":["tests/test_queryu_cache.py"],"emoji":["emoji_names.toon","tests/test_queryu_emoji.py"]}'
 
   resolve-vendor:
     name: Resolve test dependencies

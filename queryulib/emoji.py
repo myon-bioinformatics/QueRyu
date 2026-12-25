@@ -32,17 +32,17 @@ XPROBE = load_vendored("queryu_xprobe", "vendor/xprobe.py")   # owns the emoji g
 # 1. acquires that tarball once (registry metadata -> tarball, sha512 integrity
 #    checked) into a QueRyu ``Cache`` with provenance, or reads it back offline;
 # 2. reads names, groups and versions from it (stdlib ``tarfile``/``json``);
-# 3. accumulates the names of emoji actually used into a small committed JSON
-#    (``emoji_names.json``) that keeps working with no network at all, and only
+# 3. accumulates the names of emoji actually used into a small committed 📜 TOON
+#    (``emoji_names.toon``) that keeps working with no network at all, and only
 #    ever grows (entries are added, never dropped).
 #
 # Lookups prefer the accumulated table, then the cached package. A skin-tone or hair
 # variant missing from both is named from its base and components
 # (``thumbs up: medium skin tone``), the CLDR pattern.
 #
-#     python emoji_data.py --cache data/raw/npm --names emoji_names.json --use inventory.json
+#     python emoji_data.py --cache data/raw/npm --names emoji_names.toon --use inventory.json
 #     python emoji_data.py --cache data/raw/npm --offline --lookup TEXT
-#     python emoji_data.py --names emoji_names.json --lookup TEXT        # no cache, no network
+#     python emoji_data.py --names emoji_names.toon --lookup TEXT        # no cache, no network
 
 _EMOJI_REGISTRY = "https://registry.npmjs.org"
 EMOJI_DEFAULT_PACKAGE = ("unicode-emoji-json", "0.9.0")
@@ -127,11 +127,17 @@ def name_for(sequence: str, names: dict[str, str]) -> str | None:
     return None
 
 
+def _toon():
+    """📜 Ironmate's json_structure (parse_toon / dump_toon) with its pinned codec."""
+    return load_vendored("queryu_json_structure", "vendor/json_structure.py")
+
+
 def load_names(path: Path) -> dict:
+    """The committed 📜 TOON table (``queryu.emoji-names/1``); an absent file is an empty table."""
     if not path.exists():
         return {"schema": "queryu.emoji-names/1", "sources": [], "names": {}}
-    data = json.loads(path.read_text(encoding="utf-8"))
-    if data.get("schema") != "queryu.emoji-names/1" or not isinstance(data.get("names"), dict):
+    data = _toon().parse_toon(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or data.get("schema") != "queryu.emoji-names/1" or not isinstance(data.get("names"), dict):
         raise ValueError(f"{path}: not a queryu.emoji-names/1 table")
     return data
 
@@ -160,7 +166,7 @@ def accumulate(path: Path, identities, records: dict[str, dict], source: dict) -
         table["sources"].append(source)
     table["names"] = dict(sorted(names.items()))
     if added or not path.exists():
-        path.write_text(json.dumps(table, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        path.write_text(_toon().dump_toon(table), encoding="utf-8")
     return {"added": added, "kept": kept, "unknown": unknown, "total": len(names)}
 
 
@@ -209,7 +215,7 @@ def main(argv=None) -> int:
     ap.add_argument("--cache", type=Path, help="QueRyu cache directory for npm tarballs")
     ap.add_argument("--package", default="@".join(EMOJI_DEFAULT_PACKAGE), help="NAME@x.y.z (default: %(default)s)")
     ap.add_argument("--offline", action="store_true", help="use only the cache; never touch the network")
-    ap.add_argument("--names", type=Path, help="accumulated table (queryu.emoji-names/1) to read and grow")
+    ap.add_argument("--names", type=Path, help="accumulated 📜 TOON table (queryu.emoji-names/1) to read and grow")
     ap.add_argument("--use", type=Path, help="add emoji from xprobe inventory, list or icons (JSON or 📜 TOON; - reads stdin)")
     ap.add_argument("--all", action="store_true", help="add every emoji in the package to --names")
     ap.add_argument("--lookup", metavar="TEXT", help="print a name for each emoji in TEXT")
