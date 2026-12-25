@@ -1,9 +1,9 @@
 """QueRyu 単独リポジトリ用。サイクルデータ・blueprobe の fixture・nagoyaction/nagoyalib は Aoi に残す（AOI_ROOT）。
 
 BlueProbe（抽出）は最新 main の BlueProbe checkout を PYTHONPATH で渡す。Aoi の blueprobe/ は使わない。
-テストでは球団表を tests/fixtures/teams.json から入れる（本番は呼び出し側が ask.set_teams / --teams で渡す）。
+テストでは球団表を tests/fixtures/teams.toon（📜 TOON 原本）から入れる（本番は呼び出し側が ask.set_teams / --teams で渡す）。
 """
-import json, os, sys
+import os, sys
 from pathlib import Path
 
 import pytest
@@ -93,13 +93,13 @@ def aoi_root() -> Path:
     return _root()
 
 
-TEAMS = json.loads((HERE / "tests" / "fixtures" / "teams.json").read_text(encoding="utf-8"))
+TEAMS_FILE = HERE / "tests" / "fixtures" / "teams.toon"  # 📜 read by ask.load_teams, the same reader as --teams
 
 
 @pytest.fixture(autouse=True)
 def _ask_teams():
     from queryulib import ask
     before = dict(ask.TEAMS)
-    ask.set_teams(TEAMS)
+    ask.set_teams(ask.load_teams(TEAMS_FILE))
     yield
     ask.set_teams(before)

@@ -42,7 +42,7 @@ Run questions that include 「式」 (formula) in a results directory that has `
 - `--log` records the original question and the parsed Query one line each (for reproducibility)
 - If the counterexample list was truncated in the judge's output, it prints 「一覧は一部」 (partial list)
 - `--results` is required. Resolving from a cycle's `pipeline.toml` is done by Aoi's `aoi_paths.py`, which passes the resolved folder
-- `--teams` is JSON mapping team names → codes. If not given, team names are not read and are returned as unread (Aoi passes the NPB table)
+- `--teams` is a JSON or 📜 TOON object mapping team names → codes. If not given, team names are not read and are returned as unread (Aoi passes the NPB table)
 - With `--cycle-dir`, its `ask.toml` is read; otherwise the `ask.toml` in the results folder's parent
 - Exit codes: 0 = answered, 1 = undeterminable (results unreadable, ID not in results, unread words), 2 = `--query` outside the type
 
