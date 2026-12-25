@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from queryu import _Cache, load_vendored, read_json_or_toon
+from queryu import _Cache, json_structure, load_vendored, read_json_or_toon
 
 XPROBE = load_vendored("queryu_xprobe", "vendor/xprobe.py")   # owns the emoji grammar and identity form
 
@@ -127,16 +127,11 @@ def name_for(sequence: str, names: dict[str, str]) -> str | None:
     return None
 
 
-def _toon():
-    """📜 Ironmate's json_structure (parse_toon / dump_toon) with its pinned codec."""
-    return load_vendored("queryu_json_structure", "vendor/json_structure.py")
-
-
 def load_names(path: Path) -> dict:
     """The committed 📜 TOON table (``queryu.emoji-names/1``); an absent file is an empty table."""
     if not path.exists():
         return {"schema": "queryu.emoji-names/1", "sources": [], "names": {}}
-    data = _toon().parse_toon(path.read_text(encoding="utf-8"))
+    data = json_structure().parse_toon(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict) or data.get("schema") != "queryu.emoji-names/1" or not isinstance(data.get("names"), dict):
         raise ValueError(f"{path}: not a queryu.emoji-names/1 table")
     return data
@@ -166,7 +161,7 @@ def accumulate(path: Path, identities, records: dict[str, dict], source: dict) -
         table["sources"].append(source)
     table["names"] = dict(sorted(names.items()))
     if added or not path.exists():
-        path.write_text(_toon().dump_toon(table), encoding="utf-8")
+        path.write_text(json_structure().dump_toon(table), encoding="utf-8")
     return {"added": added, "kept": kept, "unknown": unknown, "total": len(names)}
 
 
