@@ -211,37 +211,22 @@ def test_shared_failure_handoff_declarations():
 def _assert_sentinel_gate(job):
     # 🐺 Err-o-RoadRunner watches each suite run; 🎭 the parent's shared sentinel action fetches the providers (own sources
     # follow main) and gates the declared propositions on its observation, then keeps it (not junit-*).
-    deps, facts = ".test-deps/sentinel", "reports/sentinel/sentinel-facts.json"
-    action = "uses: myon-bioinformatics/myon-bioinformatics/.github/actions/sentinel@main"
+    # The wiring itself (fetch → exact command → gate) is the parent's fleet_check.sentinel_gate; here: this lane's values.
     suite = 'python -S scripts/ci_checks.py run-tests --python "${{ matrix.python }}" --junitxml reports/junit.xml'
-    observed = "        if: ${{ !cancelled() && hashFiles('reports/sentinel/sentinel-facts.json') != '' }}"
-    steps = job.split("\n      - ")
-    run = next(i for i, step in enumerate(steps) if "          " + suite in step.splitlines())
-    folded = lambda step: " ".join(line.strip() for line in step.split("        run: >-\n", 1)[1].splitlines() if line.startswith("          "))
-    env = steps[run].split("        env:\n", 1)[1]
-    assert folded(steps[run].split("        env:\n", 1)[0]) == (  # default --exit-mode child: the step's exit code is the suite's
-        f"python -S {deps}/erroroadrunner/erroroadrunner.py run --timeout 180 --summary"
-        f" --junit reports/junit.xml --report-json reports/sentinel/sentinel.json --facts-json {facts}"
-        ' --require "finishes=timed_out == false" --require "not_hung=hung == false"'
-        f' --expect "keeps_talking=longest_silence_seconds < 60" -- {suite}')
+    wired = fleet.sentinel_gate(job, suite, timeout=180, silence=60, deps=".test-deps/sentinel", observation="reports/sentinel",
+                                junit="reports/junit.xml", runner="python -S")  # default --exit-mode child: the suite's exit code
     for expected in ("RUN_ALL: ${{ needs.changes.outputs.run_all }}", "SELECTED_SUITES: ${{ needs.changes.outputs.selected_suites }}",
                      "AOI_ROOT: ${{ github.workspace }}/.test-deps/aoi", "NAGOYA_ROOT: ${{ github.workspace }}/.test-deps/nagoyaction",
                      "PYTHONPATH: ${{ github.workspace }}/.test-deps/blueprobe"):
-        assert "          " + expected in env.splitlines()
-    gate, junit = steps[run + 1], steps[run + 2]
-    assert observed in gate.splitlines() and "continue-on-error" not in gate
+        assert "          " + expected in wired["run"].split("        env:\n", 1)[1].splitlines()
+    steps = job.split("\n      - ")
+    run = steps.index(wired["run"])
+    assert steps[run + 1] == wired["gate"] and steps[:run].count(wired["fetch"]) == 1
+    assert "if:" not in wired["fetch"] and "continue-on-error" not in wired["fetch"]
     # Not junit-*: the collector's expected reports stay exact, and the JUnit is kept whatever the sentinel observed.
-    for expected in (action, "stage: gate", f"path: {deps}", "observation: reports/sentinel",
-                     "scope: ${{ github.run_id }}/attempt-${{ github.run_attempt }}/py${{ matrix.python }}",
-                     "artifact: sentinel-py${{ matrix.python }}"):
-        assert expected in (line.strip() for line in gate.splitlines()), expected
     for expected in ("name: Preserve JUnit report", "        if: always()", "          name: junit-py${{ matrix.python }}",
                      "          path: reports/junit.xml", "          if-no-files-found: error"):
-        assert expected in junit
-    fetch = [step for step in steps[:run] if action in (line.strip() for line in step.splitlines())]
-    assert len(fetch) == 1 and "if:" not in fetch[0] and "continue-on-error" not in fetch[0]
-    assert [line.strip() for line in fetch[0].splitlines()[1:4]] == [action, "with:", "stage: fetch"]
-    assert f"          path: {deps}" in fetch[0].splitlines()
+        assert expected in steps[run + 2]
 
 
 def test_suite_runs_under_the_sentinel_and_its_propositions_gate_the_job():
@@ -256,7 +241,10 @@ def test_suite_runs_under_the_sentinel_and_its_propositions_gate_the_job():
             ("observation: reports/sentinel\n", "observation: reports/other\n"),
             ("          stage: gate\n", "          stage: fetch\n"),
             ("artifact: sentinel-py${{ matrix.python }}", "artifact: junit-sentinel-py${{ matrix.python }}"),
-            ("--junitxml reports/junit.xml\n        env:", "--junitxml reports/junit.xml || true\n        env:"),
+            ("--junitxml reports/junit.xml\n      # 🎭", "--junitxml reports/junit.xml || true\n      # 🎭"),
+            ("          stage: fetch\n          path: .test-deps/sentinel\n", "          stage: fetch\n          path: .test-deps/other\n"),
+            ("      - name: Fetch the sentinel and its gate providers\n",
+             "      - name: Fetch the sentinel and its gate providers\n        if: runner.os == 'Linux'\n"),
             ("          PYTHONPATH: ${{ github.workspace }}/.test-deps/blueprobe\n", ""),
             ("actions/sentinel@main\n        with:\n          stage: fetch", "actions/sentinel@v1\n        with:\n          stage: fetch")):
         mutated = job.replace(old, new)

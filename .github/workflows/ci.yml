@@ -168,6 +168,12 @@ jobs:
         run: python3 -S scripts/ci_checks.py verify-checkouts
       - run: python -m compileall -q -x '\.test-deps' .
       - name: Run affected pytest targets or the full suite
+        env:
+          RUN_ALL: ${{ needs.changes.outputs.run_all }}
+          SELECTED_SUITES: ${{ needs.changes.outputs.selected_suites }}
+          AOI_ROOT: ${{ github.workspace }}/.test-deps/aoi
+          NAGOYA_ROOT: ${{ github.workspace }}/.test-deps/nagoyaction
+          PYTHONPATH: ${{ github.workspace }}/.test-deps/blueprobe
         # 🐺 A hang is stopped at 180 s, before the 10-minute job limit, with its last words kept; the exit code is the suite's.
         run: >-
           python -S .test-deps/sentinel/erroroadrunner/erroroadrunner.py run --timeout 180 --summary
@@ -176,12 +182,6 @@ jobs:
           --require "finishes=timed_out == false" --require "not_hung=hung == false"
           --expect "keeps_talking=longest_silence_seconds < 60" --
           python -S scripts/ci_checks.py run-tests --python "${{ matrix.python }}" --junitxml reports/junit.xml
-        env:
-          RUN_ALL: ${{ needs.changes.outputs.run_all }}
-          SELECTED_SUITES: ${{ needs.changes.outputs.selected_suites }}
-          AOI_ROOT: ${{ github.workspace }}/.test-deps/aoi
-          NAGOYA_ROOT: ${{ github.workspace }}/.test-deps/nagoyaction
-          PYTHONPATH: ${{ github.workspace }}/.test-deps/blueprobe
       # 🎭 NagoyAction gates that observation on the propositions declared above; PythDRagoras judges each condition.
       - name: Gate and preserve the suite observation
         if: ${{ !cancelled() && hashFiles('reports/sentinel/sentinel-facts.json') != '' }}
