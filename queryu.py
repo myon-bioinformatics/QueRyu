@@ -23,7 +23,7 @@
 
 from __future__ import annotations
 
-import argparse, asyncio, base64, datetime as dt, email.message, fnmatch, gzip, hashlib, io, json, math, os, re, runpy, subprocess, sys, tarfile, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request, zlib
+import argparse, asyncio, datetime as dt, email.message, fnmatch, gzip, hashlib, io, json, math, os, re, runpy, subprocess, sys, tarfile, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request, zlib
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from types import SimpleNamespace

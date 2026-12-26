@@ -6,7 +6,6 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 from queryu import (Cache, CacheIntegrityError, HandlerClient, HTTPStatusError,
                     OfflineMiss, PoliteFetcher, Response, UrllibClient, main)

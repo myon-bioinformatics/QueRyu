@@ -5,7 +5,7 @@ Aoi は子を subtree で持ち、全部の子のテストを1回の pytest で�
 ぶつかるので、fleet_check はファイルの場所から固有の名前で読み込む。
 """
 import sys
-import hashlib, os, subprocess, unittest
+import hashlib, subprocess, unittest
 from pathlib import Path
 
 import pytest
