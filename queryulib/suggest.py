@@ -9,10 +9,11 @@ mode="lexical" は ONTO の checkout root を PYTHONPATH に置いたときに�
 
 from __future__ import annotations
 
-import argparse, json, re, sys, unicodedata
+import argparse, re, sys, unicodedata
 from pathlib import Path
 
 from queryu import dump_json_or_toon  # 📜 JSON or TOON out
+from queryulib.ask import load_info  # 📥 ask reads the result files
 
 
 try:  # Only the SVD index (float/binary modes) needs numpy; lexical mode and the CLI stay stdlib-only.
@@ -48,22 +49,14 @@ def cond_text(conds) -> str:
 
 def load_docs(results: Path) -> list[tuple[str, str]]:
     """propositions.jsonl と、あれば sets.jsonl。ID と、文・条件の文字列。"""
-    docs = []
-    found = False
-    for name in ("propositions.jsonl", "sets.jsonl"):
-        path = Path(results) / name
-        if not path.exists():
-            continue
-        found = True
-        for line in path.read_text(encoding="utf-8").splitlines():
-            if not line.strip():
-                continue
-            d = json.loads(line)
-            groups = " ".join(cond_text(g) for g in d.get("if_any", []))
-            body = f"{d.get('statement', '')} {cond_text(d.get('if'))} {groups} {cond_text(d.get('then'))}"
-            docs.append((str(d["id"]), body))
-    if not found:
+    rows, present = load_info(results)
+    if not any(present.values()):
         raise FileNotFoundError(f"propositions.jsonl も sets.jsonl もない: {results}")
+    docs = []
+    for d in rows:
+        groups = " ".join(cond_text(g) for g in d.get("if_any", []))
+        body = f"{d.get('statement', '')} {cond_text(d.get('if'))} {groups} {cond_text(d.get('then'))}"
+        docs.append((str(d["id"]), body))
     return docs
 
 
